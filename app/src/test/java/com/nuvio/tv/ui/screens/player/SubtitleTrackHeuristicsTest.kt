@@ -70,13 +70,13 @@ class SubtitleTrackHeuristicsTest {
 
     @Test
     fun `AddonSubtitleFailover skips failed urls and prioritizes retimable formats`() {
-        val ass = sub(id = "1", url = "https://example.com/1.ass", lang = "id")
+        val ttml = sub(id = "1", url = "https://example.com/1.ttml", lang = "id")
         val srt1 = sub(id = "2", url = "https://example.com/2.srt", lang = "id")
         val srt2 = sub(id = "3", url = "https://example.com/3.srt", lang = "id")
         val otherLang = sub(id = "4", url = "https://example.com/4.srt", lang = "en")
 
         val first = AddonSubtitleFailover.selectNextCandidate(
-            candidates = listOf(ass, otherLang, srt1, srt2),
+            candidates = listOf(ttml, otherLang, srt1, srt2),
             targetLanguage = "id",
             failedUrls = emptySet(),
             attemptsSoFar = 0,
@@ -85,7 +85,7 @@ class SubtitleTrackHeuristicsTest {
         assertEquals(srt1, first)
 
         val second = AddonSubtitleFailover.selectNextCandidate(
-            candidates = listOf(ass, otherLang, srt1, srt2),
+            candidates = listOf(ttml, otherLang, srt1, srt2),
             targetLanguage = "id",
             failedUrls = setOf(srt1.url),
             attemptsSoFar = 1,
