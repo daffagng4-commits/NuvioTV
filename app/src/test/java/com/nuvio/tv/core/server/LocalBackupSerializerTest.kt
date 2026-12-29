@@ -58,7 +58,7 @@ class LocalBackupSerializerTest {
         val lower = json.lowercase()
         val forbidden = listOf(
             "token", "secret", "password", "trakt", "simkl",
-            "mdblist", "debrid", "supabase", "entitlement", "apikey",
+            "mdblist", "debrid", "supabase", "entitlement", "apikey", "gemini",
         )
         for (term in forbidden) {
             assertFalse("Backup JSON must not leak '$term'", lower.contains(term))

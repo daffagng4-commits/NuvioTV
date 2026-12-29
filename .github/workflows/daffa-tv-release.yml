@@ -103,6 +103,7 @@ jobs:
             --tests "com.nuvio.tv.ui.screens.player.PlaybackSpeedOptionsTest" \
             --tests "com.nuvio.tv.ui.screens.player.audiosync.*" \
             --tests "com.nuvio.tv.ui.screens.player.autosync.*" \
+            --tests "com.nuvio.tv.ui.screens.player.subtranslate.*" \
             :app:assembleFullRelease \
             -PsingleUniversalApk=true \
             -PGITHUB_OWNER=daffagng4-commits \

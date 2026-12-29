@@ -151,3 +151,7 @@
 
 -dontwarn java.beans.ConstructorProperties
 -dontwarn java.beans.Transient
+
+# ── Subtitle Hybrid Translate (Gemini Gson DTOs & ML Kit) ─────────────────────
+-keep class com.nuvio.tv.ui.screens.player.subtranslate.** { *; }
+-dontwarn com.google.mlkit.**
