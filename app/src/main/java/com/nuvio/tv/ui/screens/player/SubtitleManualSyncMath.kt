@@ -3,7 +3,7 @@ package com.nuvio.tv.ui.screens.player
 import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncModel
 import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncSegment
 
-internal enum class FpsConversionPreset(
+enum class FpsConversionPreset(
     val scale: Double,
     val shortLabel: String,
 ) {
