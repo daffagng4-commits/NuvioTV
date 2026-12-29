@@ -170,6 +170,48 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
                 return@launch
             }
 
+            if (onEmptyOrFailed != null) {
+                val videoDurationMs = _exoPlayer?.duration
+                    ?.takeIf { it > 0L && it != C.TIME_UNSET }
+                    ?: lastKnownDuration.takeIf { it > 0L }
+                    ?: 0L
+                val rejectReason = withContext(Dispatchers.Default) {
+                    val samples = parseResult.cues.map { entry ->
+                        val startMs = if (entry.startTimeUs != C.TIME_UNSET) entry.startTimeUs / 1_000L else 0L
+                        val endMs = when {
+                            entry.endTimeUs != C.TIME_UNSET -> entry.endTimeUs / 1_000L
+                            entry.durationUs != C.TIME_UNSET -> startMs + (entry.durationUs / 1_000L)
+                            else -> startMs
+                        }
+                        val text = entry.cues.mapNotNull { it.text?.toString() }.joinToString(" ")
+                        SubtitleCueSample(startMs = startMs, endMs = endMs, text = text)
+                    }
+                    SubtitleQualityValidator.validate(
+                        cues = samples,
+                        videoDurationMs = videoDurationMs,
+                        targetLanguage = subtitle.lang,
+                    )
+                }
+                if (!isCurrent()) return@launch
+                if (rejectReason != SubtitleRejectReason.OK) {
+                    Log.w(
+                        PlayerRuntimeController.TAG,
+                        "Sidecar subtitle rejected by quality validator reason=$rejectReason " +
+                            "id=${subtitle.id} lang=${subtitle.lang} cues=${parseResult.cues.size} " +
+                            "videoDurationMs=$videoDurationMs (buffer preserved; no media reload)"
+                    )
+                    activeSidecarSubtitleKey = null
+                    activeSidecarGeneration = 0L
+                    sidecarTimedCues = emptyList()
+                    postToSubtitleView { view ->
+                        view.setTag(R.id.player_view_sidecar_generation_tag, null)
+                        showSidecarCues(view, emptyList())
+                    }
+                    onEmptyOrFailed.invoke()
+                    return@launch
+                }
+            }
+
             sidecarTimedCues = parseResult.cues
             Log.d(
                 PlayerRuntimeController.TAG,

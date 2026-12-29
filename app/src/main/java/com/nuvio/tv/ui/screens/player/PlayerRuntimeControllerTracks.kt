@@ -1788,13 +1788,15 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
         if (matchedTargetPosition > 0 && addonSubtitlesLoaded) {
             val primaryTarget = targets.first()
             val failedStartupUrls = StartupAddonSubtitleFailoverTracker.failedUrls(this, currentStreamUrl)
+            val streamHint = currentSubtitleStreamHint()
             val primaryAddonMatch = AddonSubtitleFailover.selectNextCandidate(
                 candidates = state.addonSubtitles,
                 targetLanguage = primaryTarget,
                 failedUrls = failedStartupUrls,
                 attemptsSoFar = 0,
-                useForcedSubtitles = useForcedSubtitles,
-                isForced = ::addonSubtitleIsForced,
+                useForcedSubtitles = false,
+                isForced = SubtitleTrackHeuristics::isNonDialogueAddonSubtitle,
+                streamHint = streamHint,
                 matchesLanguage = PlayerSubtitleUtils::matchesLanguageCode,
             )
             if (primaryAddonMatch != null) {
@@ -1898,6 +1900,7 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
     }
 
     val failedStartupUrls = StartupAddonSubtitleFailoverTracker.failedUrls(this, currentStreamUrl)
+    val streamHint = currentSubtitleStreamHint()
     val addonMatch = run {
         // Try each target in priority order so primary language is preferred over secondary.
         for (target in targets) {
@@ -1906,8 +1909,9 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
                 targetLanguage = target,
                 failedUrls = failedStartupUrls,
                 attemptsSoFar = 0,
-                useForcedSubtitles = useForcedSubtitles,
-                isForced = ::addonSubtitleIsForced,
+                useForcedSubtitles = false,
+                isForced = SubtitleTrackHeuristics::isNonDialogueAddonSubtitle,
+                streamHint = streamHint,
                 matchesLanguage = PlayerSubtitleUtils::matchesLanguageCode,
             )
             if (match != null) {
@@ -1958,8 +1962,9 @@ private fun PlayerRuntimeController.selectStartupAddonSubtitleWithFailover(
                 targetLanguage = targetLanguage,
                 failedUrls = failedUrls,
                 attemptsSoFar = extraAttemptCount,
-                useForcedSubtitles = useForcedSubtitles,
-                isForced = ::addonSubtitleIsForced,
+                useForcedSubtitles = false,
+                isForced = SubtitleTrackHeuristics::isNonDialogueAddonSubtitle,
+                streamHint = currentSubtitleStreamHint(),
                 matchesLanguage = PlayerSubtitleUtils::matchesLanguageCode,
             )
             if (next != null) {
@@ -2009,6 +2014,14 @@ private fun PlayerRuntimeController.selectStartupAddonSubtitleWithFailover(
         onSidecarEmptyOrFailed = onEmptyOrFailed,
     )
 }
+
+private fun PlayerRuntimeController.currentSubtitleStreamHint(): String =
+    listOfNotNull(
+        currentFilename,
+        _uiState.value.currentStreamName,
+        currentStreamDescription,
+        currentStreamUrl,
+    ).filter { it.isNotBlank() }.joinToString(" ")
 
 internal fun PlayerRuntimeController.startFrameRateProbe(
     url: String,
