@@ -143,6 +143,7 @@ internal class AudioSyncFallback private constructor(
         controller.enabled = true
         controller.samplingMode = AudioSyncSettings.samplingMode.value
         controller.listensBeforeSession = true
+        controller.prepareDecoderAsync()
         armed = true
         controller.setReferenceSubtitles(referenceCandidates(candidates))
         startTicker()

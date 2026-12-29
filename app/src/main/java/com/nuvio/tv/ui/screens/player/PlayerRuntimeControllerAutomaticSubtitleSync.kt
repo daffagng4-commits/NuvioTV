@@ -16,6 +16,7 @@ import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallbackRegistry
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncPlatform
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncSettings
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncStatus
+import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
 import com.nuvio.tv.ui.screens.player.audiosync.EmbeddedTrackRef
 import com.nuvio.tv.ui.screens.player.audiosync.SecondaryFallbackAction
 import com.nuvio.tv.ui.screens.player.audiosync.SecondaryFallbackTracker
@@ -69,7 +70,10 @@ internal fun PlayerRuntimeController.autoSyncExtractorsFactory(
 ): ExtractorsFactory {
     AutoSyncPreferences.ensureLoaded(context)
     if (!AutoSyncPreferences.isEnabled(context)) return delegate
-    val factory = AutoSyncExtractorsFactory(delegate = delegate, sourceKey = url)
+    val factory = AudioSyncTaps.wrapExtractors(
+        AutoSyncExtractorsFactory(delegate = delegate, sourceKey = url),
+        url,
+    )
     prefetchAutoSyncIndex(url, headers)
     return factory
 }

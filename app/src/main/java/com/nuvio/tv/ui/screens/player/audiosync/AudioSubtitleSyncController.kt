@@ -740,6 +740,12 @@ internal class AudioSubtitleSyncController(
         return (timeUs / DUTY_WINDOW_US) % DUTY_CYCLE == 0L
     }
 
+    /** Warms the VAD decoder off the UI/audio thread so pre-session PCM listening works immediately. */
+    fun prepareDecoderAsync() {
+        if (!enabled || released || decoderUnavailable || decoder != null) return
+        startAudioSyncThread("AudioSyncPreWarm") { createDecoder() }
+    }
+
     @Synchronized
     private fun createDecoder(): AudioSyncDecoder? {
         decoder?.let { return it }
