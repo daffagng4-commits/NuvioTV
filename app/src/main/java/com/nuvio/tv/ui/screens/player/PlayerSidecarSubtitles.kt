@@ -104,6 +104,7 @@ internal fun PlayerRuntimeController.stopSidecarAddonSubtitle(clearView: Boolean
     AutoSyncLibassSubtitles.clear(_exoPlayer?.getAssHandlerCompat()) // AutoSync hook
     sidecarTimedCues = emptyList()
     lastSidecarCueSignature = null
+    stopSubtitleTranslationSession(clearStatus = clearView)
     if (clearView) {
         SubtitleSyncStatus.clear(clearUi = true)
         postToSubtitleView { view ->
@@ -216,6 +217,7 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
             }
 
             sidecarTimedCues = parseResult.cues
+            onSidecarCuesReadyForTranslation(subtitleKey, subtitle.lang, parseResult.cues)
             Log.d(
                 PlayerRuntimeController.TAG,
                 "Sidecar subtitle ready id=${subtitle.id} cues=${parseResult.cues.size} " +
@@ -309,16 +311,18 @@ internal fun PlayerRuntimeController.renderSidecarCuesAtCurrentPosition() {
         ).coerceAtLeast(0L)
     val active = collectActiveSidecarCues(cues, positionUs)
     val stripSdh = currentPlayerSettingsForReport.subtitleStyle.stripSdh
+    val currentKey = activeSidecarSubtitleKey ?: return
+    val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return
+    val translateRevision = subtitleTranslationRevision()
     // Sign before sanitising, filtering and merging to skip that work while cues are
-    // unchanged. stripSdh is included because it changes what filtering removes.
-    val signature = activeCueSignature(active, stripSdh)
+    // unchanged. stripSdh and translateRevision invalidate when SDH or translation updates.
+    val signature = activeCueSignature(active, stripSdh, translateRevision)
     if (signature == lastSidecarCueSignature) return
     lastSidecarCueSignature = signature
     val sanitized = active.map { SubtitleMojibakeSanitizer.sanitizeCue(it) }
     val filtered = if (stripSdh) SubtitleSdhFilter.filterCues(sanitized) else sanitized
-    val merged = PlayerSubtitleUtils.mergeOverlappingCues(filtered)
-    val currentKey = activeSidecarSubtitleKey ?: return
-    val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return
+    val translated = applySidecarCueTranslation(currentKey, filtered)
+    val merged = PlayerSubtitleUtils.mergeOverlappingCues(translated)
     postToSubtitleView { view ->
         if (
             activeSidecarSubtitleKey == currentKey &&
@@ -474,10 +478,15 @@ internal fun collectActiveSidecarCues(
     return active
 }
 
-internal fun activeCueSignature(cues: List<Cue>, stripSdh: Boolean): Long {
+internal fun activeCueSignature(
+    cues: List<Cue>,
+    stripSdh: Boolean,
+    translateRevision: Long = 0L,
+): Long {
     if (cues.isEmpty()) return if (stripSdh) EMPTY_CUE_SIGNATURE_SDH else EMPTY_CUE_SIGNATURE
     var hash = cues.size.toLong()
     hash = 31L * hash + if (stripSdh) 1L else 0L
+    hash = 31L * hash + translateRevision
     for (cue in cues) {
         hash = 31L * hash + (cue.text?.hashCode()?.toLong() ?: 0L)
         hash = 31L * hash + cue.line.toBits().toLong()

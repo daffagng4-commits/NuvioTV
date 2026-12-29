@@ -212,6 +212,7 @@ internal fun PlayerRuntimeController.selectSubtitleTrack(trackIndex: Int) {
                                 selectedAddonSubtitle = null
                             )
                         }
+                        onEmbeddedTrackSelectedForTranslation(_uiState.value.subtitleTracks.getOrNull(trackIndex))
                         return
                     }
                     currentSubIndex++
@@ -263,6 +264,7 @@ internal fun PlayerRuntimeController.rememberInternalSubtitleSelection(trackInde
 
 internal fun PlayerRuntimeController.disableSubtitles() {
     resetSubtitleAutoSyncState()
+    stopSubtitleTranslationSession(clearStatus = true)
     logSwitchTrace(
         stage = "disable-subtitles",
         message = "usingMpv=${isUsingMpvEngine()} selectedSubtitleIndex=${_uiState.value.selectedSubtitleTrackIndex}"

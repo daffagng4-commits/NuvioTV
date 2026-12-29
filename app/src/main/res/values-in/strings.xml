@@ -2453,5 +2453,21 @@
     <string name="local_backup_btn_cancel">Batal</string>
     <string name="local_backup_btn_close">Tutup</string>
     <string name="autosync_label_synced_source">Tersinkron (%1$s)</string>
+    <string name="sub_translate_toggle_title">Auto-Translate Sub ke Indonesia</string>
+    <string name="sub_translate_toggle_desc">Terjemahkan subtitle Inggris/asing ke Indonesia otomatis via Gemini Flash dengan fallback ML Kit offline</string>
+    <string name="sub_translate_engine_title">Mesin Terjemahan (Gemini / ML Kit)</string>
+    <string name="sub_translate_model_not_downloaded">Model offline (~30 MB) diunduh otomatis saat pertama kali dipakai</string>
+    <string name="sub_translate_model_downloading">Mengunduh model Bahasa Indonesia…</string>
+    <string name="sub_translate_model_ready">Model offline Bahasa Indonesia siap</string>
+    <string name="sub_translate_model_error">Unduhan model offline gagal; akan dicoba ulang saat diperlukan</string>
+    <string name="sub_translate_qr_title">Atur Gemini API Key (via HP)</string>
+    <string name="sub_translate_qr_cd">Kode QR pengaturan Gemini API Key</string>
+    <string name="sub_translate_qr_hint">Scan dari HP pada Wi-Fi/LAN yang sama untuk menempel Gemini API Key gratis atau kembali ke mode ML Kit offline.</string>
+    <string name="sub_translate_quick_button">Terjemahkan ke ID</string>
+    <string name="sub_translate_badge_downloading">Unduh model ID…</string>
+    <string name="sub_translate_badge_gemini_progress">AI (Gemini) %1$d%%</string>
+    <string name="sub_translate_badge_mlkit_progress">Offline (ML Kit) %1$d%%</string>
+    <string name="sub_translate_badge_gemini_active">Terjemahan AI (Gemini)</string>
+    <string name="sub_translate_badge_mlkit_active">Terjemahan Offline (ML Kit)</string>
 
 </resources>

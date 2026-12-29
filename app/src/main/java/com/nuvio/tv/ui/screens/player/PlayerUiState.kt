@@ -355,6 +355,7 @@ sealed class PlayerEvent {
     data class OnApplySubtitleTwoPointCue(val cueStartTimeMs: Long) : PlayerEvent()
     data class OnApplySubtitleFpsPreset(val preset: FpsConversionPreset) : PlayerEvent()
     data object OnResetSubtitleManualSync : PlayerEvent()
+    data object OnToggleSubtitleTranslateToId : PlayerEvent()
     data object OnReloadSubtitleAutoSyncCues : PlayerEvent()
     data object OnShowSubtitleDelayOverlay : PlayerEvent()
     data object OnHideSubtitleDelayOverlay : PlayerEvent()

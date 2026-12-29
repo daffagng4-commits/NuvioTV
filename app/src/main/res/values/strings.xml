@@ -3446,4 +3446,20 @@
     <string name="local_backup_btn_cancel">Cancel</string>
     <string name="local_backup_btn_close">Close</string>
     <string name="autosync_label_synced_source">Synced (%1$s)</string>
+    <string name="sub_translate_toggle_title">Auto-Translate Subtitles to Indonesian</string>
+    <string name="sub_translate_toggle_desc">Automatically translates English/foreign subtitles to Indonesian using Gemini Flash with ML Kit offline fallback</string>
+    <string name="sub_translate_engine_title">Translation Engine (Gemini / ML Kit)</string>
+    <string name="sub_translate_model_not_downloaded">Offline model (~30 MB) downloads automatically on first use</string>
+    <string name="sub_translate_model_downloading">Downloading offline Indonesian model…</string>
+    <string name="sub_translate_model_ready">Offline Indonesian model ready</string>
+    <string name="sub_translate_model_error">Offline model download failed; retrying when needed</string>
+    <string name="sub_translate_qr_title">Setup Gemini API Key (Phone)</string>
+    <string name="sub_translate_qr_cd">QR code to configure Gemini API key</string>
+    <string name="sub_translate_qr_hint">Scan with your phone on the same Wi-Fi/LAN to paste a free Gemini API key or switch back to offline ML Kit.</string>
+    <string name="sub_translate_quick_button">Translate to ID</string>
+    <string name="sub_translate_badge_downloading">Downloading ID model…</string>
+    <string name="sub_translate_badge_gemini_progress">AI (Gemini) %1$d%%</string>
+    <string name="sub_translate_badge_mlkit_progress">Offline (ML Kit) %1$d%%</string>
+    <string name="sub_translate_badge_gemini_active">AI Translated (Gemini)</string>
+    <string name="sub_translate_badge_mlkit_active">Offline Translated (ML Kit)</string>
 </resources>

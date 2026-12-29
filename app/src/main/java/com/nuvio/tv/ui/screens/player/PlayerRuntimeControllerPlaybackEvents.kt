@@ -1491,6 +1491,7 @@ fun PlayerRuntimeController.onEvent(
                 SeekParameters.NEXT_SYNC
             }
             seekPlaybackTo(target, seekParameters)
+            notifySubtitleTranslationSeek(target)
             updatePlaybackTimeline(currentPosition = target)
             scheduleProgressSyncAfterSeek()
             publishPartyPlayback(positionMs = target)
@@ -1542,6 +1543,7 @@ fun PlayerRuntimeController.onEvent(
             pendingPreviewSeekPosition = null
             val target = if (isPartyControlLocked) ownSeekTarget(event.position) ?: return else event.position
             seekPlaybackTo(target, SeekParameters.CLOSEST_SYNC)
+            notifySubtitleTranslationSeek(target)
             updatePlaybackTimeline(currentPosition = target)
             scheduleProgressSyncAfterSeek()
             publishPartyPlayback(positionMs = target)
@@ -1810,6 +1812,9 @@ fun PlayerRuntimeController.onEvent(
         }
         PlayerEvent.OnResetSubtitleManualSync -> {
             resetSubtitleManualSync()
+        }
+        PlayerEvent.OnToggleSubtitleTranslateToId -> {
+            toggleManualSubtitleTranslation()
         }
         PlayerEvent.OnReloadSubtitleAutoSyncCues -> {
             reloadSubtitleAutoSyncCues()

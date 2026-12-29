@@ -835,6 +835,7 @@ class PlayerRuntimeController(
     }
 
     fun onCleared() {
+        releaseSubtitleTranslation()
         playerSession.close()
         stopServerPlayback()
         releasePlayer()
