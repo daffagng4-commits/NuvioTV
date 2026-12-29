@@ -12,7 +12,7 @@ import org.junit.Test
 class CrossAddonReferenceBridgeTest {
 
     private fun sub(id: String, url: String, lang: String, addonName: String = "OpenSubtitles") =
-        Subtitle(id = id, url = url, lang = lang, addonName = addonName)
+        Subtitle(id = id, url = url, lang = lang, addonName = addonName, addonLogo = null)
 
     @Test
     fun selectsHighConfidenceEnglishAndRejectsRandomOrNonDialogue() {
