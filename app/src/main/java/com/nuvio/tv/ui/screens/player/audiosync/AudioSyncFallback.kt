@@ -13,11 +13,15 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.text.CuesWithTiming
+import com.nuvio.tv.libass.media.AssHandler
 import com.nuvio.tv.ui.screens.player.PlayerPlaybackNetworking
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
 import com.nuvio.tv.ui.screens.player.PlayerSubtitleUtils
+import com.nuvio.tv.ui.screens.player.autosync.AutoSyncAnalysisOutcome
+import com.nuvio.tv.ui.screens.player.autosync.AutoSyncLibassSubtitles
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSubtitleCandidate
+import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSubtitleTextRetimer
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSyncedSubtitle
 import com.nuvio.tv.ui.screens.player.autosync.AutomaticSubtitleSync
 import com.nuvio.tv.ui.screens.player.commitPreparedSidecarSubtitle
@@ -65,11 +69,24 @@ internal class AudioSyncFallback private constructor(
         requestSwitch = ::replaceSubtitle,
     )
 
-    private class Target(
-        val url: String,
-        val cues: List<CuesWithTiming>,
-        val generation: Long,
-    )
+    private sealed interface Target {
+        val url: String
+        val cues: List<CuesWithTiming>
+
+        class Sidecar(
+            override val url: String,
+            override val cues: List<CuesWithTiming>,
+            val generation: Long,
+        ) : Target
+
+        class Libass(
+            override val url: String,
+            override val cues: List<CuesWithTiming>,
+            val rawAssBody: String,
+            val trackId: String,
+            val assHandler: AssHandler,
+        ) : Target
+    }
 
     private val target = AtomicReference<Target?>(null)
     private var armed = false
@@ -85,9 +102,21 @@ internal class AudioSyncFallback private constructor(
     @Volatile
     private var appliedListenerOverride: ((subtitleUrl: String, delayMs: Int) -> Unit)? = null
 
+    @Volatile
+    private var onAudioSyncedToast: ((subtitleUrl: String, offsetMs: Long) -> Unit)? = null
+
+    @Volatile
+    private var onAudioNoSignalToast: ((subtitleUrl: String) -> Unit)? = null
+
     private var unmatchedPlayedMs = 0L
     private var unmatchedReported = false
+    private var noSignalReported = false
     private var lockConfirmed = false
+    private var activeEngineLabel = ENGINE_EXO_SIDECAR
+    private var activeRefOutcome: AutoSyncAnalysisOutcome? = null
+    private var activePhase: SubtitleSyncPhase = SubtitleSyncPhase.AudioListening
+    private var diagTickCounter = 0
+    private var lastPublishedDetailLine: String? = null
 
     private val trackListener = object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
@@ -136,9 +165,17 @@ internal class AudioSyncFallback private constructor(
         appliedListenerOverride = listener
     }
 
+    fun setToastCallbacks(
+        onSynced: ((subtitleUrl: String, offsetMs: Long) -> Unit)?,
+        onNoSignal: ((subtitleUrl: String) -> Unit)?,
+    ) {
+        onAudioSyncedToast = onSynced
+        onAudioNoSignalToast = onNoSignal
+    }
+
     /** AutoSync started analysing a subtitle: listen meanwhile, so a takeover starts with audio. */
     fun arm() {
-        stop(restoreOriginalOnMpv = false)
+        stop(restoreOriginalOnMpv = false, clearUiSnapshot = false)
         if (!AudioSyncSettings.fallbackEnabled.value) return
         controller.enabled = true
         controller.samplingMode = AudioSyncSettings.samplingMode.value
@@ -161,9 +198,9 @@ internal class AudioSyncFallback private constructor(
             )
         }
 
-    /** AutoSync applied its own result: nothing is left for the audio to do. */
+    /** AutoSync finished its own path: stop audio work while keeping the current subtitle's UI status snapshot. */
     fun disarm() {
-        stop(restoreOriginalOnMpv = false)
+        stop(restoreOriginalOnMpv = false, clearUiSnapshot = false)
     }
 
     /**
@@ -171,12 +208,19 @@ internal class AudioSyncFallback private constructor(
      * Waits briefly for the sidecar's cues, as AutoSync does before applying its own result.
      * Returns false when the fallback is off, so AutoSync reports the failure itself.
      */
-    fun takeOver(url: String): Boolean {
+    fun takeOver(
+        url: String,
+        refOutcome: AutoSyncAnalysisOutcome? = null,
+    ): Boolean {
         if (!AudioSyncSettings.fallbackEnabled.value || !controller.enabled) {
             disarm()
             return false
         }
         takeOverJob?.cancel()
+        activeEngineLabel = ENGINE_EXO_SIDECAR
+        activeRefOutcome = refOutcome
+        activePhase = SubtitleSyncPhase.AudioListening
+        publishSnapshot(url = url, force = true)
         SubtitleSyncStatus.publish(AudioSyncStatus.Listening)
         takeOverJob = scope.launch {
             var waitedMs = 0L
@@ -191,18 +235,66 @@ internal class AudioSyncFallback private constructor(
             val generation = sidecar.currentSidecarGenerationFor(url)
             val cues = sidecar.sidecarTimedCues
             if (generation == null || cues.isEmpty()) {
+                activePhase = SubtitleSyncPhase.Failed("EMPTY_CUES")
+                publishSnapshot(url = url, extraNote = "cue kosong", force = true)
                 SubtitleSyncStatus.publish(AudioSyncStatus.Failed)
                 return@launch disarm()
             }
-            target.set(Target(url, cues, generation))
+            target.set(Target.Sidecar(url, cues, generation))
             appliedModel = null
             unmatchedPlayedMs = 0L
             unmatchedReported = false
+            noSignalReported = false
             lockConfirmed = false
+            diagTickCounter = 0
             startTicker()
-            SyncLog.i("AutoSync kept the original timing of $url; syncing it to the audio")
+            SyncLog.i("AutoSync kept the original timing of $url; syncing sidecar to the audio")
             controller.startSession(url, cues)
         }
+        return true
+    }
+
+    /**
+     * AutoSync kept an ASS/SSA subtitle's original timing drawn by libass: sync it to the audio
+     * by rewriting only Dialogue Start/End times and swapping them via [AutoSyncLibassSubtitles].
+     */
+    fun takeOverLibass(
+        url: String,
+        trackId: String,
+        assHandler: AssHandler,
+        rawAssBody: String,
+        cues: List<CuesWithTiming>,
+        refOutcome: AutoSyncAnalysisOutcome? = null,
+    ): Boolean {
+        if (!AudioSyncSettings.fallbackEnabled.value || !controller.enabled) {
+            disarm()
+            return false
+        }
+        if (cues.isEmpty()) {
+            activeEngineLabel = ENGINE_EXO_LIBASS
+            activeRefOutcome = refOutcome
+            activePhase = SubtitleSyncPhase.Failed("EMPTY_CUES")
+            publishSnapshot(url = url, extraNote = "cue ASS kosong", force = true)
+            SubtitleSyncStatus.publish(AudioSyncStatus.Failed)
+            disarm()
+            return false
+        }
+        takeOverJob?.cancel()
+        activeEngineLabel = ENGINE_EXO_LIBASS
+        activeRefOutcome = refOutcome
+        activePhase = SubtitleSyncPhase.AudioListening
+        target.set(Target.Libass(url, cues, rawAssBody, trackId, assHandler))
+        appliedModel = null
+        unmatchedPlayedMs = 0L
+        unmatchedReported = false
+        noSignalReported = false
+        lockConfirmed = false
+        diagTickCounter = 0
+        publishSnapshot(url = url, force = true)
+        SubtitleSyncStatus.publish(AudioSyncStatus.Listening)
+        startTicker()
+        SyncLog.i("AutoSync kept the original timing of ASS $url; syncing libass to the audio")
+        controller.startSession(url, cues)
         return true
     }
 
@@ -222,34 +314,59 @@ internal class AudioSyncFallback private constructor(
             }.getOrDefault(emptyList())
         }
 
-    private fun stillShown(current: Target): Boolean =
-        sidecar.currentSidecarGenerationFor(current.url) == current.generation
+    private fun stillShown(current: Target): Boolean = when (current) {
+        is Target.Sidecar -> sidecar.currentSidecarGenerationFor(current.url) == current.generation
+        is Target.Libass -> !sidecar.isUsingMpvEngine() &&
+            sidecar._exoPlayer === player &&
+            sidecar.currentStreamUrl == sourceUrl &&
+            sidecar._uiState.value.selectedAddonSubtitle?.url == current.url
+    }
 
     /** The user moved to another subtitle or track, or AutoSync starts over. */
-    fun stop(restoreOriginalOnMpv: Boolean = false) {
+    fun stop(
+        restoreOriginalOnMpv: Boolean = false,
+        clearUiSnapshot: Boolean = true,
+    ) {
         takeOverJob?.cancel()
         takeOverJob = null
         ticker?.cancel()
         ticker = null
         target.getAndSet(null)?.let { previous ->
             AutoSyncSyncedSubtitle.clear()
-            sidecar.commitPreparedSidecarSubtitle(
-                expectedCurrentUrl = previous.url,
-                newUrl = previous.url,
-                cues = previous.cues,
-                expectedGeneration = previous.generation,
-            )
+            when (previous) {
+                is Target.Sidecar -> {
+                    sidecar.commitPreparedSidecarSubtitle(
+                        expectedCurrentUrl = previous.url,
+                        newUrl = previous.url,
+                        cues = previous.cues,
+                        expectedGeneration = previous.generation,
+                    )
+                }
+                is Target.Libass -> {
+                    if (stillShown(previous)) {
+                        scope.launch {
+                            AutoSyncLibassSubtitles.apply(
+                                assHandler = previous.assHandler,
+                                trackId = previous.trackId,
+                                retimedText = previous.rawAssBody,
+                            )
+                        }
+                    }
+                }
+            }
         }
         appliedModel = null
         pendingStatus = null
         lockConfirmed = false
-        SubtitleSyncStatus.clear()
+        noSignalReported = false
+        lastPublishedDetailLine = null
+        SubtitleSyncStatus.clear(clearUi = clearUiSnapshot)
         controller.listensBeforeSession = false
         controller.stopSession()
     }
 
     fun release() {
-        stop(restoreOriginalOnMpv = false)
+        stop(restoreOriginalOnMpv = false, clearUiSnapshot = true)
         settingsJob?.cancel()
         player.removeListener(trackListener)
         AudioSyncTaps.detach(controller, owner = sidecar, tap = playbackAudioTap)
@@ -262,7 +379,7 @@ internal class AudioSyncFallback private constructor(
             while (isActive) {
                 val current = target.get()
                 if (current != null && !stillShown(current)) {
-                    stop(restoreOriginalOnMpv = false)
+                    stop(restoreOriginalOnMpv = false, clearUiSnapshot = false)
                     return@launch
                 }
                 val positionMs = player.currentPosition.coerceAtLeast(0L)
@@ -279,13 +396,34 @@ internal class AudioSyncFallback private constructor(
                 if (current != null && target.get() === current && status != null) {
                     SubtitleSyncStatus.publish(status)
                     when (status) {
-                        is AudioSyncStatus.Synced, is AudioSyncStatus.Adjusted -> {
+                        is AudioSyncStatus.Estimated -> {
+                            activePhase = SubtitleSyncPhase.AudioEstimated(status.offsetMs)
+                            publishSnapshot(url = current.url, force = true)
+                        }
+                        is AudioSyncStatus.Synced -> {
                             if (appliedModel != null && appliedModel === controller.currentModel()) {
                                 lockConfirmed = true
                                 AutoSyncSyncedSubtitle.mark(current.url)
+                                activePhase = SubtitleSyncPhase.AudioSynced(status.offsetMs, status.rateCorrected)
+                                publishSnapshot(url = current.url, force = true)
+                                onAudioSyncedToast?.invoke(current.url, status.offsetMs)
                             } else if (controller.currentModel() != null) {
                                 pendingStatus = status
                             }
+                        }
+                        is AudioSyncStatus.Adjusted -> {
+                            if (appliedModel != null && appliedModel === controller.currentModel()) {
+                                lockConfirmed = true
+                                AutoSyncSyncedSubtitle.mark(current.url)
+                                activePhase = SubtitleSyncPhase.AudioAdjusted(status.offsetMs)
+                                publishSnapshot(url = current.url, force = true)
+                            } else if (controller.currentModel() != null) {
+                                pendingStatus = status
+                            }
+                        }
+                        is AudioSyncStatus.LiveOnly -> {
+                            activePhase = SubtitleSyncPhase.AudioLiveOnly(status.mimeType)
+                            publishSnapshot(url = current.url, force = true)
                         }
                         AudioSyncStatus.Withdrawn -> {
                             if (controller.currentModel() == null && lockConfirmed) {
@@ -294,16 +432,65 @@ internal class AudioSyncFallback private constructor(
                                 unmatchedPlayedMs = 0L
                                 unmatchedReported = false
                             }
+                            activePhase = SubtitleSyncPhase.AudioListening
+                            publishSnapshot(url = current.url, extraNote = "estimasi dibatalkan", force = true)
                         }
-                        else -> Unit
+                        AudioSyncStatus.Failed -> {
+                            activePhase = SubtitleSyncPhase.Failed("AUDIO_FAILED")
+                            publishSnapshot(url = current.url, force = true)
+                        }
+                        AudioSyncStatus.Listening -> {
+                            activePhase = SubtitleSyncPhase.AudioListening
+                            publishSnapshot(url = current.url, force = true)
+                        }
                     }
                 }
-                if (current != null && target.get() === current && !unmatchedReported && !controller.isModelConfirmed) {
-                    if (isPlaying) unmatchedPlayedMs += TICK_MS
-                    if (unmatchedPlayedMs >= UNMATCHED_REPORT_MS) {
+                if (current != null && target.get() === current) {
+                    if (!controller.isModelConfirmed && isPlaying) {
+                        unmatchedPlayedMs += TICK_MS
+                    }
+                    val diag = controller.liveDiagnostics()
+                    if (activePhase is SubtitleSyncPhase.AudioNoSignal &&
+                        (diag.decodedMs > 0L || diag.playbackMs > 0L || diag.analysedSeconds > 0.0)
+                    ) {
+                        activePhase = SubtitleSyncPhase.AudioListening
+                        publishSnapshot(url = current.url, force = true)
+                    }
+                    if (shouldReportNoAudioSignal(
+                            isPlayingElapsedMs = unmatchedPlayedMs,
+                            decodedMs = diag.decodedMs,
+                            playbackMs = diag.playbackMs,
+                            analysedSeconds = diag.analysedSeconds,
+                            alreadyReported = noSignalReported,
+                            isModelConfirmed = controller.isModelConfirmed,
+                            thresholdMs = NO_SIGNAL_REPORT_MS,
+                        )
+                    ) {
+                        noSignalReported = true
+                        val elapsedSec = (unmatchedPlayedMs / 1_000L).toInt()
+                        activePhase = SubtitleSyncPhase.AudioNoSignal(elapsedSec)
+                        SyncLog.i("no audio captured after ${elapsedSec}s of playback (decoded=0ms, playback=0ms)")
+                        publishSnapshot(
+                            url = current.url,
+                            extraNote = "0ms audio — cek passthrough/codec",
+                            force = true,
+                        )
+                        onAudioNoSignalToast?.invoke(current.url)
+                    } else if (!unmatchedReported && !controller.isModelConfirmed &&
+                        unmatchedPlayedMs >= UNMATCHED_REPORT_MS
+                    ) {
                         unmatchedReported = true
+                        activePhase = SubtitleSyncPhase.Failed("NO_AUDIO_MATCH")
                         SyncLog.i("no audio match after ${unmatchedPlayedMs / 1_000}s of playback; still searching")
+                        publishSnapshot(
+                            url = current.url,
+                            extraNote = "belum cocok >${unmatchedPlayedMs / 60_000}m",
+                            force = true,
+                        )
                         SubtitleSyncStatus.publish(AudioSyncStatus.Failed)
+                    } else if (++diagTickCounter >= DIAG_REFRESH_TICKS) {
+                        diagTickCounter = 0
+                        publishSnapshot(url = current.url, force = false)
                     }
                 }
                 delay(TICK_MS)
@@ -311,36 +498,84 @@ internal class AudioSyncFallback private constructor(
         }
     }
 
-    private suspend fun apply(current: Target, model: SubtitleSyncModel?) {
-        val retimed = withContext(Dispatchers.Default) { retime(current.cues, model) }
-        if (target.get() !== current) return
-        val committed = sidecar.commitPreparedSidecarSubtitle(
-            expectedCurrentUrl = current.url,
-            newUrl = current.url,
-            cues = retimed,
-            expectedGeneration = current.generation,
+    private fun publishSnapshot(
+        url: String,
+        extraNote: String? = null,
+        force: Boolean,
+    ) {
+        val diag = controller.liveDiagnostics()
+        val detail = SubtitleSyncDiagnosticsFormatter.buildAudioDetailLine(
+            engineLabel = activeEngineLabel,
+            refOutcome = activeRefOutcome,
+            diag = diag,
+            extraNote = extraNote,
         )
-        if (!committed) stop(restoreOriginalOnMpv = false)
+        if (!force && detail == lastPublishedDetailLine) return
+        lastPublishedDetailLine = detail
+        SubtitleSyncStatus.publishUiSnapshot(
+            SubtitleSyncUiSnapshot(
+                subtitleUrl = url,
+                engineLabel = activeEngineLabel,
+                phase = activePhase,
+                detailLine = detail,
+            ),
+        )
+    }
+
+    private suspend fun apply(current: Target, model: SubtitleSyncModel?) {
+        when (current) {
+            is Target.Sidecar -> {
+                val retimed = withContext(Dispatchers.Default) { retime(current.cues, model) }
+                if (target.get() !== current) return
+                val committed = sidecar.commitPreparedSidecarSubtitle(
+                    expectedCurrentUrl = current.url,
+                    newUrl = current.url,
+                    cues = retimed,
+                    expectedGeneration = current.generation,
+                )
+                if (!committed) stop(restoreOriginalOnMpv = false, clearUiSnapshot = false)
+            }
+            is Target.Libass -> {
+                val textToApply = if (model == null) {
+                    current.rawAssBody
+                } else {
+                    withContext(Dispatchers.Default) {
+                        AutoSyncSubtitleTextRetimer.retimeAss(current.rawAssBody, model)
+                    } ?: current.rawAssBody
+                }
+                if (target.get() !== current || !stillShown(current)) return
+                AutoSyncLibassSubtitles.apply(
+                    assHandler = current.assHandler,
+                    trackId = current.trackId,
+                    retimedText = textToApply,
+                )
+            }
+        }
     }
 
     /** Automatic switch to another subtitle that fits the audio via [SubtitleCandidatePool]. */
     private fun replaceSubtitle(url: String) {
         scope.launch {
             val current = target.get() ?: return@launch
+            if (current is Target.Libass) {
+                // Keep libass target stable; never mix sidecar replacement into an active ASS track.
+                return@launch
+            }
+            val sidecarTarget = current as Target.Sidecar
             val candidate = candidates.firstOrNull { it.url == url } ?: return@launch
             val headers = getSubtitleHeaders(url)
             val cues = downloadCues(url, headers, candidate.language)
-            if (cues.isEmpty() || target.get() !== current) return@launch
+            if (cues.isEmpty() || target.get() !== sidecarTarget) return@launch
             val committed = sidecar.commitPreparedSidecarSubtitle(
-                expectedCurrentUrl = current.url,
+                expectedCurrentUrl = sidecarTarget.url,
                 newUrl = url,
                 cues = cues,
-                expectedGeneration = current.generation,
+                expectedGeneration = sidecarTarget.generation,
             )
             val generation = sidecar.currentSidecarGenerationFor(url)
             if (!committed || generation == null) return@launch
             val listener = appliedListenerOverride ?: getAppliedListener()
-            target.set(Target(url, cues, generation))
+            target.set(Target.Sidecar(url, cues, generation))
             appliedModel = null
             onMimeTypeSelected(PlayerSubtitleUtils.mimeTypeFromUrl(url))
             onSubtitleDelayChanged(0)
@@ -352,6 +587,7 @@ internal class AudioSyncFallback private constructor(
 
     private fun onStatus(status: AudioSyncStatus) {
         if (status !is AudioSyncStatus.Synced && status !is AudioSyncStatus.Adjusted &&
+            status !is AudioSyncStatus.Estimated &&
             status != AudioSyncStatus.Withdrawn && status != AudioSyncStatus.Failed &&
             status !is AudioSyncStatus.LiveOnly
         ) {
@@ -365,9 +601,13 @@ internal class AudioSyncFallback private constructor(
 
     companion object {
         private const val TICK_MS = 250L
+        private const val DIAG_REFRESH_TICKS = 4
         private const val CUES_WAIT_MS = 5_000L
         private const val CUES_POLL_MS = 50L
+        private const val NO_SIGNAL_REPORT_MS = AUDIO_NO_SIGNAL_THRESHOLD_MS
         private const val UNMATCHED_REPORT_MS = 5 * 60_000L
+        private const val ENGINE_EXO_SIDECAR = "ExoPlayer"
+        private const val ENGINE_EXO_LIBASS = "ExoPlayer+libass"
 
         /** Settings persistence and Silero VAD bundle initialization. Safe to call repeatedly. */
         fun initialize(context: Context) {

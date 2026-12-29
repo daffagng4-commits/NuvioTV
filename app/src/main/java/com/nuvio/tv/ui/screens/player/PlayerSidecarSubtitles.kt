@@ -16,6 +16,7 @@ import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.SubtitleView
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.Subtitle
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncStatus
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncLibassSubtitles
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSyncedSubtitle
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,7 @@ internal fun PlayerRuntimeController.stopSidecarAddonSubtitle(clearView: Boolean
     sidecarTimedCues = emptyList()
     lastSidecarCueSignature = null
     if (clearView) {
+        SubtitleSyncStatus.clear(clearUi = true)
         postToSubtitleView { view ->
             view.setTag(R.id.player_view_sidecar_generation_tag, null)
             showSidecarCues(view, emptyList())
@@ -129,6 +131,7 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
     val generation = ++sidecarGenerationCounter
     activeSidecarGeneration = generation
     AutoSyncSyncedSubtitle.clear() // AutoSync hook
+    SubtitleSyncStatus.clearUiSnapshotIfDifferent(subtitleKey)
     activeSidecarSubtitleKey = subtitleKey
     lastSidecarCueSignature = null
     sidecarTimedCues = emptyList()

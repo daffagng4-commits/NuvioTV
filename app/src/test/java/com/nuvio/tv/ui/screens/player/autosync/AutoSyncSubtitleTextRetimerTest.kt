@@ -164,6 +164,76 @@ class AutoSyncSubtitleTextRetimerTest {
         assertNull(AutoSyncSubtitleTextRetimer.retime("no timing here", delayOnly))
     }
 
+    @Test
+    fun retimeAssWithSubtitleSyncModelPreservesStylesAndHandlesScaleAndCuts() {
+        val ass = """
+            [Script Info]
+            Title: Spirited Away
+            PlayResX: 1920
+            PlayResY: 1080
+
+            [V4+ Styles]
+            Format: Name, Fontname, Fontsize
+            Style: Default,Arial,48
+
+            [Events]
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            Dialogue: 0,0:00:02.00,0:00:04.00,Default,,0,0,0,,{\pos(960,900)}Awal
+            Dialogue: 0,0:00:10.00,0:00:12.00,Default,,0,0,0,,Adegan Tengah
+            Dialogue: 0,0:01:00.00,0:01:03.00,Default,,0,0,0,,Adegan Akhir
+        """.trimIndent()
+
+        // Positive shift + slight scale
+        val shifted = com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncModel(
+            listOf(
+                com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncSegment(
+                    fromMediaMs = 0L,
+                    scale = 1.0,
+                    shiftMs = 2_500.0,
+                ),
+            ),
+        )
+        val positiveOut = AutoSyncSubtitleTextRetimer.retimeAss(ass, shifted)!!
+        assertTrue(positiveOut.contains("PlayResX: 1920"))
+        assertTrue(positiveOut.contains("Style: Default,Arial,48"))
+        assertTrue(positiveOut.contains("Dialogue: 0,0:00:04.50,0:00:06.50,Default,,0,0,0,,{\\pos(960,900)}Awal"))
+        assertTrue(positiveOut.contains("Dialogue: 0,0:00:12.50,0:00:14.50,Default,,0,0,0,,Adegan Tengah"))
+
+        // Negative shift drops line completely before 0:00 and preserves later lines
+        val negative = com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncModel(
+            listOf(
+                com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncSegment(
+                    fromMediaMs = 0L,
+                    scale = 1.0,
+                    shiftMs = -5_000.0,
+                ),
+            ),
+        )
+        val negativeOut = AutoSyncSubtitleTextRetimer.retimeAss(ass, negative)!!
+        assertTrue(!negativeOut.contains("Awal"))
+        assertTrue(negativeOut.contains("Dialogue: 0,0:00:05.00,0:00:07.00,Default,,0,0,0,,Adegan Tengah"))
+
+        // Two-segment cut drops dialogue falling in the cut gap (10s..12s maps into gap)
+        val cutModel = com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncModel(
+            listOf(
+                com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncSegment(
+                    fromMediaMs = 0L,
+                    scale = 1.0,
+                    shiftMs = 0.0,
+                ),
+                com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncSegment(
+                    fromMediaMs = 5_000L,
+                    scale = 25.0 / 24.0,
+                    shiftMs = -20_000.0,
+                ),
+            ),
+        )
+        val cutOut = AutoSyncSubtitleTextRetimer.retimeAss(ass, cutModel)!!
+        assertTrue(cutOut.contains("Dialogue: 0,0:00:02.00,0:00:04.00,Default,,0,0,0,,{\\pos(960,900)}Awal"))
+        assertTrue(!cutOut.contains("Adegan Tengah"))
+        assertTrue(cutOut.contains("Adegan Akhir"))
+    }
+
     private fun shifted(srtOrVtt: String, offsetMs: Long): AutoSyncTimelineRetimeResult =
         timeline(
             cues = AutoSyncSubtitleCueParser.parse(srtOrVtt).map { cue ->

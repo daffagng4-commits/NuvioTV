@@ -3,7 +3,9 @@ package com.nuvio.tv.ui.screens.player
 import android.content.Intent
 import android.media.audiofx.AudioEffect
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallbackRegistry
+import com.nuvio.tv.ui.screens.player.audiosync.AutoSyncToastDeduplicator
 import com.nuvio.tv.ui.screens.player.audiosync.SecondaryFallbackTracker
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncStatus
 import kotlinx.coroutines.flow.update
 
 internal fun PlayerRuntimeController.releasePlayer() {
@@ -83,6 +85,8 @@ internal fun PlayerRuntimeController.releasePlayer(
     AudioSyncFallbackRegistry.release(this)
     SecondaryFallbackTracker.clear(this)
     StartupAddonSubtitleFailoverTracker.clear(this)
+    AutoSyncToastDeduplicator.clear(this)
+    SubtitleSyncStatus.clear(clearUi = true)
     stopSidecarAddonSubtitle(clearView = true)
     subtitleTimingRefreshJob?.cancel()
     subtitleTimingRefreshJob = null

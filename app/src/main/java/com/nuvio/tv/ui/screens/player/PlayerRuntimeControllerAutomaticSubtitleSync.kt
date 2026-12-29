@@ -17,10 +17,16 @@ import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncPlatform
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncSettings
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncStatus
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
+import com.nuvio.tv.ui.screens.player.audiosync.AutoSyncToastDeduplicator
+import com.nuvio.tv.ui.screens.player.audiosync.AutoSyncToastKind
+import com.nuvio.tv.ui.screens.player.audiosync.AutoSyncToastPolicy
 import com.nuvio.tv.ui.screens.player.audiosync.EmbeddedTrackRef
 import com.nuvio.tv.ui.screens.player.audiosync.SecondaryFallbackAction
 import com.nuvio.tv.ui.screens.player.audiosync.SecondaryFallbackTracker
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncDiagnosticsFormatter
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncPhase
 import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncStatus
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncUiSnapshot
 import com.nuvio.tv.ui.screens.player.audiosync.decideSecondaryFallback
 import com.nuvio.tv.ui.screens.player.audiosync.prioritizeRetimableSubtitles
 import com.nuvio.tv.ui.screens.player.audiosync.shouldTakeOverWithAudio
@@ -98,7 +104,7 @@ internal fun PlayerRuntimeController.runSelectedAutomaticSubtitleSync(subtitle: 
 internal fun PlayerRuntimeController.cancelAutomaticSubtitleSync() {
     automaticSubtitleSyncJob?.cancel()
     automaticSubtitleSyncJob = null
-    AudioSyncFallbackRegistry.stop(this, restoreOriginalOnMpv = false)
+    AudioSyncFallbackRegistry.stop(this, restoreOriginalOnMpv = false, clearUiSnapshot = false)
 }
 
 internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
@@ -173,58 +179,28 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         .build()
 
-    val audioSyncFallback = if (AudioSyncSettings.fallbackEnabled.value) {
-        AudioSyncFallbackRegistry.getOrCreate(
-            owner = this,
-            sourceUrl = sourceUrlAtStart,
-            player = player,
-        ) {
-            AudioSyncFallback.forExoPlayer(
-                context = context,
-                scope = scope,
-                player = player,
-                sidecar = this,
-                sourceUrl = sourceUrlAtStart,
-                sourceHeaders = sourceHeadersAtStart,
-                getSubtitleHeaders = { url ->
-                    _uiState.value.addonSubtitles.firstOrNull { it.url == url }?.headers
-                        ?: _uiState.value.selectedAddonSubtitle?.takeIf { it.url == url }?.headers
-                        ?: emptyMap()
-                },
-                onMimeTypeSelected = {},
-                onSubtitleDelayChanged = { delayMs ->
-                    setSubtitleDelayMs(targetMs = delayMs, showOverlay = false)
-                },
-                getAppliedListener = { null },
-            )
-        }?.also { fallback ->
-            val fallbackCandidates = if (candidateScope == AutoSyncCandidateScope.SELECTED_ONLY) {
-                listOf(selectedSubtitle.toAutoSyncCandidate())
-            } else {
-                candidatesAtStart.map { it.toAutoSyncCandidate() }
-            }
-            fallback.setCandidates(fallbackCandidates)
-            fallback.setAppliedListener { appliedUrl, _ ->
-                if (currentStreamUrl != sourceUrlAtStart) return@setAppliedListener
-                val currentSelectedUrl = _uiState.value.selectedAddonSubtitle?.url
-                if (currentSelectedUrl == appliedUrl) return@setAppliedListener
-                val chosenSubtitle = candidateByUrl[appliedUrl]
-                    ?: _uiState.value.addonSubtitles.firstOrNull { it.url == appliedUrl }
-                    ?: return@setAppliedListener
-                _uiState.update {
-                    it.copy(
-                        selectedAddonSubtitle = chosenSubtitle,
-                        selectedSubtitleTrackIndex = -1,
-                    )
-                }
-                rememberAddonSubtitleSelection(chosenSubtitle)
-                AutoSyncSyncedSubtitle.mark(chosenSubtitle.url)
-            }
-            fallback.arm()
-        }
-    } else {
-        null
-    }
+    val audioSyncFallback = createAndArmAudioSyncFallback(
+        player = player,
+        sourceUrlAtStart = sourceUrlAtStart,
+        sourceHeadersAtStart = sourceHeadersAtStart,
+        selectedSubtitle = selectedSubtitle,
+        candidatesAtStart = candidatesAtStart,
+        candidateByUrl = candidateByUrl,
+        candidateScope = candidateScope,
+    )
+
+    SubtitleSyncStatus.publishUiSnapshot(
+        SubtitleSyncUiSnapshot(
+            subtitleUrl = selectedUrl,
+            engineLabel = "ExoPlayer",
+            phase = SubtitleSyncPhase.CheckingRef,
+            detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
+                engineLabel = "ExoPlayer",
+                refOutcome = null,
+                note = "memeriksa sub referensi",
+            ),
+        ),
+    )
 
     var pendingSecondaryFallback: Subtitle? = null
 
@@ -298,7 +274,14 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                 ) {
                     startSidecarAddonSubtitle(selectedSubtitle, onEmptyOrFailed = onSidecarEmptyOrFailed)
                 }
-                if (shouldTakeOverWithAudio(analysisOutcome) && audioSyncFallback?.takeOver(selectedUrl) == true) {
+                if (shouldTakeOverWithAudio(analysisOutcome) &&
+                    audioSyncFallback?.takeOver(selectedUrl, refOutcome = analysisOutcome) == true
+                ) {
+                    emitDedupedAutoSyncToast(
+                        streamUrl = sourceUrlAtStart,
+                        subtitleUrl = selectedUrl,
+                        kind = AutoSyncToastKind.AUDIO_TAKEOVER,
+                    )
                     if (
                         candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH &&
                         !SecondaryFallbackTracker.hasAttempted(this@maybeRunAutomaticSubtitleSync, sourceUrlAtStart)
@@ -330,6 +313,12 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                     return@launch
                 }
                 audioSyncFallback?.disarm()
+                publishFailureOrDisabledSnapshot(
+                    subtitleUrl = selectedUrl,
+                    engineLabel = "ExoPlayer",
+                    analysisOutcome = analysisOutcome,
+                    engineIsMpv = false,
+                )
                 val handled = trySecondaryLanguageFallback(
                     sourceUrlAtStart = sourceUrlAtStart,
                     expectedCurrentSubtitleUrl = selectedUrl,
@@ -338,7 +327,19 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                     onAddonFallback = { pendingSecondaryFallback = it },
                 )
                 if (!handled && stillRelevant()) {
-                    context.buildAutoSyncFailureToast(analysisOutcome)?.let(::showAutoSyncToast)
+                    val toastKind = AutoSyncToastPolicy.decideFailureOrTakeoverToast(
+                        outcome = analysisOutcome,
+                        engineIsMpv = false,
+                        audioSyncEnabled = AudioSyncSettings.fallbackEnabled.value,
+                        tookOverWithAudio = false,
+                    )
+                    toastKind?.let {
+                        emitDedupedAutoSyncToast(
+                            streamUrl = sourceUrlAtStart,
+                            subtitleUrl = selectedUrl,
+                            kind = it,
+                        )
+                    }
                 }
                 return@launch
             }
@@ -419,6 +420,19 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
             }
             if (!resolved.reused) setSubtitleDelayMs(targetMs = 0, showOverlay = false)
             AutoSyncSyncedSubtitle.mark(chosenSubtitle.url)
+            val refOffsetMs = resolved.timeline.alignmentInterceptMs.toLong()
+            SubtitleSyncStatus.publishUiSnapshot(
+                SubtitleSyncUiSnapshot(
+                    subtitleUrl = chosenSubtitle.url,
+                    engineLabel = "ExoPlayer",
+                    phase = SubtitleSyncPhase.SyncedByRef(refOffsetMs),
+                    detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
+                        engineLabel = "ExoPlayer",
+                        refOutcome = null,
+                        note = "cocok via sub referensi (${SubtitleSyncDiagnosticsFormatter.formatOffsetMs(refOffsetMs)})",
+                    ),
+                ),
+            )
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Throwable) {
@@ -465,6 +479,19 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
     )
     val candidateByUrl = candidatesAtStart.associateBy { it.url }
     var pendingSecondaryFallback: Subtitle? = null
+
+    SubtitleSyncStatus.publishUiSnapshot(
+        SubtitleSyncUiSnapshot(
+            subtitleUrl = selectedUrl,
+            engineLabel = "MPV",
+            phase = SubtitleSyncPhase.CheckingRef,
+            detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
+                engineLabel = "MPV",
+                refOutcome = null,
+                note = "memeriksa sub referensi",
+            ),
+        ),
+    )
 
     automaticSubtitleSyncJob = scope.launch {
         fun streamUnchanged(): Boolean =
@@ -519,6 +546,12 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             if (resolved == null) {
                 Log.d(PlayerRuntimeController.TAG, "AUTO_SYNC_V2 mpv no match outcome=$analysisOutcome")
                 if (activeSubtitleUrl == selectedUrl) {
+                    publishFailureOrDisabledSnapshot(
+                        subtitleUrl = selectedUrl,
+                        engineLabel = "MPV",
+                        analysisOutcome = analysisOutcome,
+                        engineIsMpv = true,
+                    )
                     val handled = trySecondaryLanguageFallback(
                         sourceUrlAtStart = sourceUrlAtStart,
                         expectedCurrentSubtitleUrl = selectedUrl,
@@ -527,7 +560,19 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
                         onAddonFallback = { pendingSecondaryFallback = it },
                     )
                     if (!handled && _uiState.value.selectedAddonSubtitle?.url == selectedUrl) {
-                        context.buildAutoSyncFailureToast(analysisOutcome)?.let(::showAutoSyncToast)
+                        val toastKind = AutoSyncToastPolicy.decideFailureOrTakeoverToast(
+                            outcome = analysisOutcome,
+                            engineIsMpv = true,
+                            audioSyncEnabled = AudioSyncSettings.fallbackEnabled.value,
+                            tookOverWithAudio = false,
+                        )
+                        toastKind?.let {
+                            emitDedupedAutoSyncToast(
+                                streamUrl = sourceUrlAtStart,
+                                subtitleUrl = selectedUrl,
+                                kind = it,
+                            )
+                        }
                     }
                 }
                 return@launch
@@ -575,6 +620,19 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             if (!withinTolerance) updateMpvAvailableTracks()
             if (!resolved.reused) setSubtitleDelayMs(targetMs = 0, showOverlay = false)
             AutoSyncSyncedSubtitle.mark(chosenSubtitle.url)
+            val mpvRefOffsetMs = resolved.timeline.alignmentInterceptMs.toLong()
+            SubtitleSyncStatus.publishUiSnapshot(
+                SubtitleSyncUiSnapshot(
+                    subtitleUrl = chosenSubtitle.url,
+                    engineLabel = "MPV",
+                    phase = SubtitleSyncPhase.SyncedByRef(mpvRefOffsetMs),
+                    detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
+                        engineLabel = "MPV",
+                        refOutcome = null,
+                        note = "cocok via sub referensi (${SubtitleSyncDiagnosticsFormatter.formatOffsetMs(mpvRefOffsetMs)})",
+                    ),
+                ),
+            )
             Log.d(
                 PlayerRuntimeController.TAG,
                 "AUTO_SYNC_V2 mpv applied id=${chosenSubtitle.id} " +
@@ -633,9 +691,46 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             .distinctBy { it.url },
     )
     val candidateByUrl = candidatesAtStart.associateBy { it.url }
+    val selectedBodyDeferred = CompletableDeferred<String?>()
+    val audioSyncFallback = createAndArmAudioSyncFallback(
+        player = player,
+        sourceUrlAtStart = sourceUrlAtStart,
+        sourceHeadersAtStart = sourceHeadersAtStart,
+        selectedSubtitle = selectedSubtitle,
+        candidatesAtStart = candidatesAtStart,
+        candidateByUrl = candidateByUrl,
+        candidateScope = candidateScope,
+    )
+    SubtitleSyncStatus.publishUiSnapshot(
+        SubtitleSyncUiSnapshot(
+            subtitleUrl = selectedUrl,
+            engineLabel = "ExoPlayer+libass",
+            phase = SubtitleSyncPhase.CheckingRef,
+            detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
+                engineLabel = "ExoPlayer+libass",
+                refOutcome = null,
+                note = "memeriksa sub referensi",
+            ),
+        ),
+    )
     var pendingSecondaryFallback: Subtitle? = null
 
     automaticSubtitleSyncJob = scope.launch {
+        launch {
+            val body = try {
+                AutomaticSubtitleSync.downloadSubtitleBody(
+                    url = selectedUrl,
+                    headers = selectedSubtitle.headers.orEmpty(),
+                    languageHint = selectedSubtitle.lang,
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                Log.w(PlayerRuntimeController.TAG, "AUTO_SYNC_V2 libass subtitle download failed", error)
+                null
+            }
+            selectedBodyDeferred.complete(body)
+        }
         fun streamUnchanged(): Boolean =
             currentStreamUrl == sourceUrlAtStart && _exoPlayer === player && !isUsingMpvEngine()
 
@@ -655,6 +750,7 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
                 selectedSubtitleHeaders = selectedSubtitle.headers.orEmpty(),
+                selectedSubtitleBodyDeferred = selectedBodyDeferred,
                 preferredLanguage = selectedSubtitle.lang,
                 alternativeSubtitles = if (startupSearch) {
                     candidatesAtStart.filter { it.isAss() == ass }.map { it.toAutoSyncCandidate() }
@@ -699,6 +795,72 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             if (resolved == null) {
                 Log.d(PlayerRuntimeController.TAG, "AUTO_SYNC_V2 libass no match outcome=$analysisOutcome")
                 if (activeSubtitleUrl == selectedUrl) {
+                    val assHandler = player.getAssHandlerCompat()
+                    if (stillRelevant() &&
+                        assHandler != null &&
+                        shouldTakeOverWithAudio(analysisOutcome) &&
+                        audioSyncFallback != null
+                    ) {
+                        val rawBody = selectedBodyDeferred.await()
+                            ?: runCatching {
+                                downloadSubtitleBody(selectedUrl, selectedSubtitle.lang, selectedSubtitle.headers)
+                            }.getOrNull()
+                        val sanitizedBody = rawBody?.let { SubtitleMojibakeSanitizer.sanitize(it).toString() }
+                        val parsedCues = if (!sanitizedBody.isNullOrBlank()) {
+                            withContext(Dispatchers.Default) {
+                                parseSidecarTimedCuesRobust(sanitizedBody, selectedUrl).cues
+                            }
+                        } else {
+                            emptyList()
+                        }
+                        if (stillRelevant() &&
+                            !sanitizedBody.isNullOrBlank() &&
+                            audioSyncFallback.takeOverLibass(
+                                url = selectedUrl,
+                                trackId = buildAddonSubtitleTrackId(selectedSubtitle),
+                                assHandler = assHandler,
+                                rawAssBody = sanitizedBody,
+                                cues = parsedCues,
+                                refOutcome = analysisOutcome,
+                            )
+                        ) {
+                            emitDedupedAutoSyncToast(
+                                streamUrl = sourceUrlAtStart,
+                                subtitleUrl = selectedUrl,
+                                kind = AutoSyncToastKind.AUDIO_TAKEOVER,
+                            )
+                            if (
+                                candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH &&
+                                !SecondaryFallbackTracker.hasAttempted(this@runLibassAutomaticSubtitleSync, sourceUrlAtStart)
+                            ) {
+                                val status = SubtitleSyncStatus.status.first { next ->
+                                    !stillRelevant() ||
+                                        next == AudioSyncStatus.Failed ||
+                                        next == null ||
+                                        next is AudioSyncStatus.Synced ||
+                                        next is AudioSyncStatus.Adjusted
+                                }
+                                if (stillRelevant() && status == AudioSyncStatus.Failed) {
+                                    trySecondaryLanguageFallback(
+                                        sourceUrlAtStart = sourceUrlAtStart,
+                                        expectedCurrentSubtitleUrl = selectedUrl,
+                                        primaryLang = selectedSubtitle.lang,
+                                        candidateScope = candidateScope,
+                                        onDisarmAudioSync = { audioSyncFallback.disarm() },
+                                        onAddonFallback = { pendingSecondaryFallback = it },
+                                    )
+                                }
+                            }
+                            return@launch
+                        }
+                    }
+                    audioSyncFallback?.disarm()
+                    publishFailureOrDisabledSnapshot(
+                        subtitleUrl = selectedUrl,
+                        engineLabel = "ExoPlayer+libass",
+                        analysisOutcome = analysisOutcome,
+                        engineIsMpv = false,
+                    )
                     val handled = trySecondaryLanguageFallback(
                         sourceUrlAtStart = sourceUrlAtStart,
                         expectedCurrentSubtitleUrl = selectedUrl,
@@ -707,7 +869,19 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                         onAddonFallback = { pendingSecondaryFallback = it },
                     )
                     if (!handled && _uiState.value.selectedAddonSubtitle?.url == selectedUrl) {
-                        context.buildAutoSyncFailureToast(analysisOutcome)?.let(::showAutoSyncToast)
+                        val toastKind = AutoSyncToastPolicy.decideFailureOrTakeoverToast(
+                            outcome = analysisOutcome,
+                            engineIsMpv = false,
+                            audioSyncEnabled = AudioSyncSettings.fallbackEnabled.value,
+                            tookOverWithAudio = false,
+                        )
+                        toastKind?.let {
+                            emitDedupedAutoSyncToast(
+                                streamUrl = sourceUrlAtStart,
+                                subtitleUrl = selectedUrl,
+                                kind = it,
+                            )
+                        }
                     }
                 }
                 return@launch
@@ -715,6 +889,7 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             if (activeSubtitleUrl != selectedUrl && activeSubtitleUrl != resolved.subtitleUrl) {
                 return@launch
             }
+            audioSyncFallback?.disarm()
 
             val chosenSubtitle = candidateByUrl[resolved.subtitleUrl]
                 ?: _uiState.value.addonSubtitles.firstOrNull { it.url == resolved.subtitleUrl }
@@ -753,6 +928,20 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             }
             if (!resolved.reused) setSubtitleDelayMs(targetMs = 0, showOverlay = false)
             AutoSyncSyncedSubtitle.mark(chosenSubtitle.url)
+            val libassOffsetMs = resolved.timeline.alignmentInterceptMs.toLong()
+            val libassEngine = if (chosenSubtitle.isAss()) "ExoPlayer+libass" else "ExoPlayer"
+            SubtitleSyncStatus.publishUiSnapshot(
+                SubtitleSyncUiSnapshot(
+                    subtitleUrl = chosenSubtitle.url,
+                    engineLabel = libassEngine,
+                    phase = SubtitleSyncPhase.SyncedByRef(libassOffsetMs),
+                    detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
+                        engineLabel = libassEngine,
+                        refOutcome = null,
+                        note = "cocok via sub referensi (${SubtitleSyncDiagnosticsFormatter.formatOffsetMs(libassOffsetMs)})",
+                    ),
+                ),
+            )
             Log.d(
                 PlayerRuntimeController.TAG,
                 "AUTO_SYNC_V2 libass applied id=${chosenSubtitle.id} " +
@@ -765,9 +954,13 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             throw cancel
         } catch (error: Throwable) {
             Log.w(PlayerRuntimeController.TAG, "AUTO_SYNC_V2 libass failed", error)
+            if (stillRelevant()) {
+                audioSyncFallback?.disarm()
+            }
         }
     }.also { job ->
         job.invokeOnCompletion { cause ->
+            selectedBodyDeferred.complete(null)
             val fallbackSubtitle = pendingSecondaryFallback
             if (cause == null && fallbackSubtitle != null) {
                 executeSecondaryAddonFallback(
@@ -779,6 +972,142 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             }
         }
     }
+}
+
+private fun PlayerRuntimeController.createAndArmAudioSyncFallback(
+    player: ExoPlayer,
+    sourceUrlAtStart: String,
+    sourceHeadersAtStart: Map<String, String>,
+    selectedSubtitle: Subtitle,
+    candidatesAtStart: List<Subtitle>,
+    candidateByUrl: Map<String, Subtitle>,
+    candidateScope: AutoSyncCandidateScope,
+): AudioSyncFallback? {
+    if (!AudioSyncSettings.fallbackEnabled.value) return null
+    return AudioSyncFallbackRegistry.getOrCreate(
+        owner = this,
+        sourceUrl = sourceUrlAtStart,
+        player = player,
+    ) {
+        AudioSyncFallback.forExoPlayer(
+            context = context,
+            scope = scope,
+            player = player,
+            sidecar = this,
+            sourceUrl = sourceUrlAtStart,
+            sourceHeaders = sourceHeadersAtStart,
+            getSubtitleHeaders = { url ->
+                _uiState.value.addonSubtitles.firstOrNull { it.url == url }?.headers
+                    ?: _uiState.value.selectedAddonSubtitle?.takeIf { it.url == url }?.headers
+                    ?: emptyMap()
+            },
+            onMimeTypeSelected = {},
+            onSubtitleDelayChanged = { delayMs ->
+                setSubtitleDelayMs(targetMs = delayMs, showOverlay = false)
+            },
+            getAppliedListener = { null },
+        )
+    }?.also { fallback ->
+        val fallbackCandidates = if (candidateScope == AutoSyncCandidateScope.SELECTED_ONLY) {
+            listOf(selectedSubtitle.toAutoSyncCandidate())
+        } else {
+            candidatesAtStart.map { it.toAutoSyncCandidate() }
+        }
+        fallback.setCandidates(fallbackCandidates)
+        fallback.setAppliedListener { appliedUrl, _ ->
+            if (currentStreamUrl != sourceUrlAtStart) return@setAppliedListener
+            val currentSelectedUrl = _uiState.value.selectedAddonSubtitle?.url
+            if (currentSelectedUrl == appliedUrl) return@setAppliedListener
+            val chosenSubtitle = candidateByUrl[appliedUrl]
+                ?: _uiState.value.addonSubtitles.firstOrNull { it.url == appliedUrl }
+                ?: return@setAppliedListener
+            _uiState.update {
+                it.copy(
+                    selectedAddonSubtitle = chosenSubtitle,
+                    selectedSubtitleTrackIndex = -1,
+                )
+            }
+            rememberAddonSubtitleSelection(chosenSubtitle)
+            AutoSyncSyncedSubtitle.mark(chosenSubtitle.url)
+        }
+        fallback.setToastCallbacks(
+            onSynced = { subUrl, offsetMs ->
+                if (currentStreamUrl == sourceUrlAtStart &&
+                    _uiState.value.selectedAddonSubtitle?.url == subUrl
+                ) {
+                    emitDedupedAutoSyncToast(
+                        streamUrl = sourceUrlAtStart,
+                        subtitleUrl = subUrl,
+                        kind = AutoSyncToastKind.AUDIO_SYNCED,
+                        offsetMs = offsetMs,
+                    )
+                }
+            },
+            onNoSignal = { subUrl ->
+                if (currentStreamUrl == sourceUrlAtStart &&
+                    _uiState.value.selectedAddonSubtitle?.url == subUrl
+                ) {
+                    emitDedupedAutoSyncToast(
+                        streamUrl = sourceUrlAtStart,
+                        subtitleUrl = subUrl,
+                        kind = AutoSyncToastKind.AUDIO_NO_SIGNAL,
+                    )
+                }
+            },
+        )
+        fallback.arm()
+    }
+}
+
+private fun PlayerRuntimeController.publishFailureOrDisabledSnapshot(
+    subtitleUrl: String,
+    engineLabel: String,
+    analysisOutcome: AutoSyncAnalysisOutcome?,
+    engineIsMpv: Boolean,
+) {
+    val reasonCode = analysisOutcome?.name ?: "FAILED"
+    val (phase, note) = when {
+        engineIsMpv && analysisOutcome != AutoSyncAnalysisOutcome.NO_FIT ->
+            SubtitleSyncPhase.Unsupported("MPV_NO_AUDIO_SYNC") to "Audio Sync hanya aktif di ExoPlayer"
+        !engineIsMpv && !AudioSyncSettings.fallbackEnabled.value &&
+            analysisOutcome != AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE ->
+            SubtitleSyncPhase.Disabled to "Audio Sync nonaktif di Settings"
+        else ->
+            SubtitleSyncPhase.Failed(reasonCode) to "gagal ($reasonCode)"
+    }
+    SubtitleSyncStatus.publishUiSnapshot(
+        SubtitleSyncUiSnapshot(
+            subtitleUrl = subtitleUrl,
+            engineLabel = engineLabel,
+            phase = phase,
+            detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
+                engineLabel = engineLabel,
+                refOutcome = analysisOutcome,
+                note = note,
+            ),
+        ),
+    )
+}
+
+private fun PlayerRuntimeController.emitDedupedAutoSyncToast(
+    streamUrl: String,
+    subtitleUrl: String,
+    kind: AutoSyncToastKind,
+    offsetMs: Long? = null,
+) {
+    if (!AutoSyncToastDeduplicator.shouldEmit(this, streamUrl, subtitleUrl, kind)) return
+    val message = when (kind) {
+        AutoSyncToastKind.AUDIO_TAKEOVER -> context.getString(R.string.audio_sync_toast_takeover)
+        AutoSyncToastKind.MPV_UNSUPPORTED -> context.getString(R.string.audio_sync_toast_mpv_unsupported)
+        AutoSyncToastKind.AUDIO_SYNC_OFF -> context.getString(R.string.audio_sync_toast_disabled)
+        AutoSyncToastKind.NO_FIT -> context.getString(R.string.autosync_toast_no_fit)
+        AutoSyncToastKind.AUDIO_SYNCED -> context.getString(
+            R.string.audio_sync_toast_synced,
+            SubtitleSyncDiagnosticsFormatter.formatOffsetMs(offsetMs ?: 0L),
+        )
+        AutoSyncToastKind.AUDIO_NO_SIGNAL -> context.getString(R.string.audio_sync_toast_no_signal)
+    }
+    showAutoSyncToast(message)
 }
 
 private fun PlayerRuntimeController.trySecondaryLanguageFallback(

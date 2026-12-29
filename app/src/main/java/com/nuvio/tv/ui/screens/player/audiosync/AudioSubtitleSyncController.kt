@@ -216,6 +216,36 @@ internal class AudioSubtitleSyncController(
     /** True when [currentModel] is confirmed rather than an early provisional estimate. */
     val isModelConfirmed: Boolean get() = enabled && session != null && model != null && !estimated
 
+    data class LiveDiagnostics(
+        val decoderName: String,
+        val workerState: String,
+        val encodedSamples: Long,
+        val decodedMs: Long,
+        val playbackMs: Long,
+        val analysedSeconds: Double,
+        val speechSeconds: Double,
+        val liveOnly: Boolean,
+        val decoderUnavailable: Boolean,
+        val lastError: String?,
+    )
+
+    fun liveDiagnostics(): LiveDiagnostics {
+        val stats = decoder?.liveStats()
+        val speechDiag = timeline.diagnostics()
+        return LiveDiagnostics(
+            decoderName = stats?.decoderName ?: "none",
+            workerState = stats?.workerState ?: if (decoderUnavailable) "unavailable" else "idle",
+            encodedSamples = stats?.encodedSamples ?: 0L,
+            decodedMs = stats?.decodedMs ?: 0L,
+            playbackMs = stats?.playbackMs ?: 0L,
+            analysedSeconds = speechDiag.analysedSeconds,
+            speechSeconds = speechDiag.speechSeconds,
+            liveOnly = liveOnly,
+            decoderUnavailable = decoderUnavailable,
+            lastError = stats?.lastError,
+        )
+    }
+
     /** Extra delay to add to the user's subtitle delay at the current playback position. */
     fun autoDelayMs(): Int {
         val current = model ?: return 0

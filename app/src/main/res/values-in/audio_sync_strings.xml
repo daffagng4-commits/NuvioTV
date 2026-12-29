@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_sync_setting_title">Sinkronkan subtitle ke suara</string>
+    <string name="audio_sync_setting_description">Menyamakan subtitle ke dialog suara saat Auto Sync tidak menemukan kecocokan referensi. Memakai Silero VAD di perangkat untuk semua bahasa.</string>
+    <string name="audio_sync_sampling_title">Sampling audio</string>
+    <string name="audio_sync_sampling_description">Membaca dialog di depan playback agar sinkronisasi selesai lebih cepat. Low disarankan untuk Android TV.</string>
+    <string name="audio_sync_sampling_off">Mati</string>
+    <string name="audio_sync_sampling_low">Rendah</string>
+    <string name="audio_sync_sampling_high">Tinggi</string>
+
+    <string name="audio_sync_badge_checking">Cek referensi</string>
+    <string name="audio_sync_badge_listening">Audio Sync…</string>
+    <string name="audio_sync_badge_estimated">Est. %1$s</string>
+    <string name="audio_sync_badge_synced">Suara sinkron %1$s</string>
+    <string name="audio_sync_badge_adjusted">Disesuaikan %1$s</string>
+    <string name="audio_sync_badge_live_only">Audio live saja</string>
+    <string name="audio_sync_badge_no_signal">Audio tak terbaca</string>
+    <string name="audio_sync_badge_failed">Sync gagal</string>
+    <string name="audio_sync_badge_unsupported">MPV tanpa Audio Sync</string>
+    <string name="audio_sync_badge_disabled">Audio Sync mati</string>
+
+    <string name="audio_sync_toast_takeover">AutoSync: tidak ada sub referensi, menyinkronkan via suara…</string>
+    <string name="audio_sync_toast_mpv_unsupported">AutoSync: tidak ada sub referensi (Audio Sync hanya aktif di ExoPlayer).</string>
+    <string name="audio_sync_toast_disabled">AutoSync: tidak ada sub referensi (Audio Sync sedang nonaktif di Settings).</string>
+    <string name="audio_sync_toast_synced">Subtitle tersinkron ke suara (%1$s).</string>
+    <string name="audio_sync_toast_no_signal">Audio Sync: audio belum tertangkap. Cek passthrough/codec.</string>
+</resources>

@@ -23,11 +23,13 @@ internal enum class AudioSamplingMode {
 internal object AudioSyncSettings {
     // Declared first: object properties initialize in order.
     private val DEFAULT_SAMPLING_MODE = AudioSamplingMode.LOW
+    internal const val DEFAULT_FALLBACK_ENABLED = true
 
-    // Off until the user turns it on: it reads extra data from the stream and runs on-device analysis.
-    private val _fallbackEnabled = MutableStateFlow(false)
+    // On by default so streams without usable embedded subtitle references still attempt audio sync.
+    // An explicit user choice of false in SharedPreferences is always preserved.
+    private val _fallbackEnabled = MutableStateFlow(DEFAULT_FALLBACK_ENABLED)
 
-    /** Sync to the audio when AutoSync keeps a subtitle's original timing. Off by default. */
+    /** Sync to the audio when AutoSync keeps a subtitle's original timing. On by default. */
     val fallbackEnabled: StateFlow<Boolean> = _fallbackEnabled.asStateFlow()
 
     // Low by default: one extra connection, since some hosts limit concurrent connections per stream.
@@ -47,7 +49,7 @@ internal object AudioSyncSettings {
     ) {
         this.save = save
         this.saveString = saveString
-        _fallbackEnabled.value = load(FALLBACK_ENABLED) ?: false
+        _fallbackEnabled.value = load(FALLBACK_ENABLED) ?: DEFAULT_FALLBACK_ENABLED
         _samplingMode.value = loadString(SAMPLING_MODE)
             ?.let { stored -> AudioSamplingMode.entries.firstOrNull { it.name == stored } }
             ?: DEFAULT_SAMPLING_MODE

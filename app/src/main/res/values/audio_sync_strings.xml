@@ -7,4 +7,21 @@
     <string name="audio_sync_sampling_off">Off</string>
     <string name="audio_sync_sampling_low">Low</string>
     <string name="audio_sync_sampling_high">High</string>
+
+    <string name="audio_sync_badge_checking">Checking ref</string>
+    <string name="audio_sync_badge_listening">Audio Sync…</string>
+    <string name="audio_sync_badge_estimated">Est. %1$s</string>
+    <string name="audio_sync_badge_synced">Audio synced %1$s</string>
+    <string name="audio_sync_badge_adjusted">Adjusted %1$s</string>
+    <string name="audio_sync_badge_live_only">Live audio only</string>
+    <string name="audio_sync_badge_no_signal">No audio signal</string>
+    <string name="audio_sync_badge_failed">Sync failed</string>
+    <string name="audio_sync_badge_unsupported">MPV no Audio Sync</string>
+    <string name="audio_sync_badge_disabled">Audio Sync off</string>
+
+    <string name="audio_sync_toast_takeover">AutoSync: no reference subtitle, syncing via audio…</string>
+    <string name="audio_sync_toast_mpv_unsupported">AutoSync: no reference subtitle (Audio Sync is ExoPlayer only).</string>
+    <string name="audio_sync_toast_disabled">AutoSync: no reference subtitle (Audio Sync is turned off in Settings).</string>
+    <string name="audio_sync_toast_synced">Subtitle synced to audio (%1$s).</string>
+    <string name="audio_sync_toast_no_signal">Audio Sync: no audio captured yet. Check passthrough or codec.</string>
 </resources>

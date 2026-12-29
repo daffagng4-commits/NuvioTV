@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.player.autosync
 
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncModel
 import java.util.Locale
+import kotlin.math.roundToLong
 
 /**
  * Applies an AutoSync timeline to a subtitle file's text by rewriting only its timestamps, for
@@ -35,6 +37,75 @@ internal object AutoSyncSubtitleTextRetimer {
         } else {
             retimeTimingLines(text, mapper)
         }
+    }
+
+    /**
+     * Retimes an ASS/SSA subtitle text using an Audio Sync [SubtitleSyncModel] while keeping
+     * `[Script Info]`, `[V4+ Styles]`, fonts, positioning, and effects untouched.
+     * Dialogue lines belonging to scenes cut in this release or shifted completely before 0:00
+     * are dropped. Returns null if the file has no `[Events]` section or no dialogue lines.
+     */
+    fun retimeAss(body: String, model: SubtitleSyncModel): String? {
+        val text = body
+            .replace("\uFEFF", "")
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+        if (!assEventsHeaderRegex.containsMatchIn(text)) return null
+
+        val sourceLines = text.split('\n')
+        val outLines = ArrayList<String>(sourceLines.size)
+        var inEvents = false
+        var fieldCount = ASS_DEFAULT_FIELD_COUNT
+        var startIndex = ASS_DEFAULT_START_INDEX
+        var endIndex = ASS_DEFAULT_END_INDEX
+        var dialogueSeen = 0
+
+        for (line in sourceLines) {
+            val trimmed = line.trim()
+            when {
+                trimmed.startsWith("[") && trimmed.endsWith("]") -> {
+                    inEvents = trimmed.equals("[Events]", ignoreCase = true)
+                    outLines += line
+                }
+                inEvents && trimmed.startsWith("Format:", ignoreCase = true) -> {
+                    val fields = trimmed.substringAfter(':').split(',').map { it.trim() }
+                    fieldCount = fields.size
+                    startIndex = fields.indexOfFirst { it.equals("Start", ignoreCase = true) }
+                        .takeIf { it >= 0 } ?: ASS_DEFAULT_START_INDEX
+                    endIndex = fields.indexOfFirst { it.equals("End", ignoreCase = true) }
+                        .takeIf { it >= 0 } ?: ASS_DEFAULT_END_INDEX
+                    outLines += line
+                }
+                inEvents && trimmed.startsWith("Dialogue:", ignoreCase = true) -> {
+                    val colon = line.indexOf(':')
+                    val parts = line.substring(colon + 1).split(',', limit = fieldCount).toMutableList()
+                    if (parts.size <= maxOf(startIndex, endIndex)) {
+                        outLines += line
+                        continue
+                    }
+                    val start = parseTimestamp(parts[startIndex].trim())
+                    val end = parseTimestamp(parts[endIndex].trim())
+                    if (start == null || end == null) {
+                        outLines += line
+                        continue
+                    }
+                    dialogueSeen++
+                    val mappedStartUs = model.mediaTimeUs(start.ms * 1_000L) ?: continue
+                    val originalDurationMs = (end.ms - start.ms).coerceAtLeast(1L)
+                    val mappedStartMs = mappedStartUs / 1_000L
+                    val scale = model.segmentAt(mappedStartMs).scale
+                    val mappedEndMs = mappedStartMs + (originalDurationMs * scale).roundToLong()
+                    if (mappedEndMs <= 0L) continue
+                    val clampedStartMs = mappedStartMs.coerceAtLeast(0L)
+                    val clampedEndMs = mappedEndMs.coerceAtLeast(clampedStartMs + ASS_MIN_DURATION_MS)
+                    parts[startIndex] = parts[startIndex].leadingWhitespace() + formatAss(clampedStartMs)
+                    parts[endIndex] = parts[endIndex].leadingWhitespace() + formatAss(clampedEndMs)
+                    outLines += line.substring(0, colon + 1) + parts.joinToString(",")
+                }
+                else -> outLines += line
+            }
+        }
+        return if (dialogueSeen == 0) null else outLines.joinToString("\n")
     }
 
     /** SRT and WebVTT: every `start --> end` line, keeping cue settings after the end time. */

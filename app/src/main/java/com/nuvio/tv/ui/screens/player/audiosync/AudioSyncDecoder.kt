@@ -73,6 +73,24 @@ internal class AudioSyncDecoder(
     @Volatile private var lastDecodedPcm = "none"
     @Volatile private var lastPlaybackPcm = "none"
 
+    data class LiveStats(
+        val decoderName: String,
+        val workerState: String,
+        val encodedSamples: Long,
+        val decodedMs: Long,
+        val playbackMs: Long,
+        val lastError: String?,
+    )
+
+    fun liveStats(): LiveStats = LiveStats(
+        decoderName = decoderName,
+        workerState = workerState,
+        encodedSamples = encodedSamples.get(),
+        decodedMs = decodedUs.get() / 1_000L,
+        playbackMs = playbackUs.get() / 1_000L,
+        lastError = lastError,
+    )
+
     /** Metadata only; no audio, subtitle text or stream URLs are retained. */
     fun diagnostics(): String {
         val bytes = synchronized(lock) { queuedBytes }

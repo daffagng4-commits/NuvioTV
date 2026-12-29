@@ -79,6 +79,7 @@ import com.nuvio.tv.data.local.SubtitleStyleSettings
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
+import com.nuvio.tv.ui.screens.player.autosync.AutoSyncDiagnosticLine
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncedChip
 
 private const val SubtitleOffLanguageKey = "__off__"
@@ -1282,6 +1283,9 @@ private fun SubtitleOptionCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = metaColor
                     )
+                }
+                item.addonSubtitle?.let {
+                    AutoSyncDiagnosticLine(it.url, item.isSelected, metaColor)
                 }
             }
             if (item.isSelected) {

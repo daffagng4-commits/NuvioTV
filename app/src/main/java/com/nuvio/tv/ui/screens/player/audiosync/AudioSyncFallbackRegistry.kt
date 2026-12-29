@@ -18,7 +18,7 @@ internal fun shouldTakeOverWithAudio(outcome: AutoSyncAnalysisOutcome?): Boolean
  */
 internal object AudioSyncFallbackRegistry {
     internal interface Handle {
-        fun stop(restoreOriginalOnMpv: Boolean = false)
+        fun stop(restoreOriginalOnMpv: Boolean = false, clearUiSnapshot: Boolean = true)
         fun release()
     }
 
@@ -44,7 +44,8 @@ internal object AudioSyncFallbackRegistry {
         factory = factory,
         asHandle = { instance ->
             object : Handle {
-                override fun stop(restoreOriginalOnMpv: Boolean) = instance.stop(restoreOriginalOnMpv)
+                override fun stop(restoreOriginalOnMpv: Boolean, clearUiSnapshot: Boolean) =
+                    instance.stop(restoreOriginalOnMpv, clearUiSnapshot)
                 override fun release() = instance.release()
             }
         },
@@ -99,9 +100,9 @@ internal object AudioSyncFallbackRegistry {
         return winner
     }
 
-    fun stop(owner: Any, restoreOriginalOnMpv: Boolean = false) {
+    fun stop(owner: Any, restoreOriginalOnMpv: Boolean = false, clearUiSnapshot: Boolean = true) {
         val handle = synchronized(lock) { entries[owner]?.handle }
-        handle?.stop(restoreOriginalOnMpv)
+        handle?.stop(restoreOriginalOnMpv, clearUiSnapshot)
     }
 
     fun release(owner: Any) {
