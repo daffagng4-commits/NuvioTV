@@ -180,7 +180,12 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                 getAppliedListener = { null },
             )
         }?.also { fallback ->
-            fallback.setCandidates(candidatesAtStart.map { it.toAutoSyncCandidate() })
+            val fallbackCandidates = if (candidateScope == AutoSyncCandidateScope.SELECTED_ONLY) {
+                listOf(selectedSubtitle.toAutoSyncCandidate())
+            } else {
+                candidatesAtStart.map { it.toAutoSyncCandidate() }
+            }
+            fallback.setCandidates(fallbackCandidates)
             fallback.setAppliedListener { appliedUrl, _ ->
                 if (currentStreamUrl != sourceUrlAtStart) return@setAppliedListener
                 val currentSelectedUrl = _uiState.value.selectedAddonSubtitle?.url

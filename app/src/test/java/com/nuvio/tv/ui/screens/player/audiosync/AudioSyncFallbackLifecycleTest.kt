@@ -163,7 +163,7 @@ class AudioSyncFallbackLifecycleTest {
         )
         assertTrue(AudioSyncFallbackRegistry.contains(owner))
 
-        val replacedWithNull = AudioSyncFallbackRegistry.getOrCreateManaged(
+        val replacedWithNull = AudioSyncFallbackRegistry.getOrCreateManaged<FakeFallback>(
             owner = owner,
             sourceUrl = "https://example.com/video-2.mkv",
             playerIdentity = player,
