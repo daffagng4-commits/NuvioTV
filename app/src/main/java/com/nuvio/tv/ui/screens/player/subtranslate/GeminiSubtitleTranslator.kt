@@ -45,22 +45,19 @@ internal class GeminiSubtitleTranslator(
 
         val requestJson = buildRequestBody(sourceLanguage, items)
         val firstAttempt = executeRequest(primaryModel, apiKey, requestJson, items)
-        if (firstAttempt is ModelNotFound) {
+        if (firstAttempt is AttemptOutcome.ModelNotFound) {
             return@withContext when (val fallbackAttempt = executeRequest(fallbackModel, apiKey, requestJson, items)) {
-                is ModelNotFound -> BatchTranslateResult.TransientError("Model Gemini tidak tersedia")
-                is Completed -> fallbackAttempt.result
+                AttemptOutcome.ModelNotFound -> BatchTranslateResult.TransientError("Model Gemini tidak tersedia")
+                is AttemptOutcome.Completed -> fallbackAttempt.result
             }
         }
-        (firstAttempt as Completed).result
+        (firstAttempt as AttemptOutcome.Completed).result
     }
 
     private sealed interface AttemptOutcome {
         data object ModelNotFound : AttemptOutcome
         data class Completed(val result: BatchTranslateResult) : AttemptOutcome
     }
-
-    private data object ModelNotFound : AttemptOutcome
-    private data class Completed(val result: BatchTranslateResult) : AttemptOutcome
 
     private fun executeRequest(
         model: String,
@@ -81,8 +78,8 @@ internal class GeminiSubtitleTranslator(
                 val code = response.code
                 val body = response.body?.string().orEmpty()
                 when {
-                    code == 404 -> ModelNotFound
-                    code == 401 || code == 403 -> Completed(
+                    code == 404 -> AttemptOutcome.ModelNotFound
+                    code == 401 || code == 403 -> AttemptOutcome.Completed(
                         BatchTranslateResult.InvalidApiKey("API Key Gemini tidak valid ($code)"),
                     )
                     code == 429 -> {
@@ -92,23 +89,23 @@ internal class GeminiSubtitleTranslator(
                         } else {
                             DEFAULT_RATE_LIMIT_COOLDOWN_MS
                         }
-                        Completed(
+                        AttemptOutcome.Completed(
                             BatchTranslateResult.RateLimited(
                                 retryAfterMs = retryMs,
                                 detail = "Kuota Gemini sementara penuh (429)",
                             ),
                         )
                     }
-                    code !in 200..299 -> Completed(
+                    code !in 200..299 -> AttemptOutcome.Completed(
                         BatchTranslateResult.TransientError("Gemini HTTP $code"),
                     )
-                    else -> Completed(parseGeminiResponse(body, items))
+                    else -> AttemptOutcome.Completed(parseGeminiResponse(body, items))
                 }
             }
         } catch (e: IOException) {
-            Completed(BatchTranslateResult.TransientError("Koneksi Gemini gagal: ${e.javaClass.simpleName}"))
+            AttemptOutcome.Completed(BatchTranslateResult.TransientError("Koneksi Gemini gagal: ${e.javaClass.simpleName}"))
         } catch (e: Exception) {
-            Completed(BatchTranslateResult.TransientError("Error Gemini: ${e.javaClass.simpleName}"))
+            AttemptOutcome.Completed(BatchTranslateResult.TransientError("Error Gemini: ${e.javaClass.simpleName}"))
         }
     }
 
