@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_sync_setting_title">Sync subtitles to audio</string>
+    <string name="audio_sync_setting_description">Aligns subtitles with spoken dialogue when Auto Sync cannot find a reliable match. Uses Silero VAD on-device for all languages.</string>
+    <string name="audio_sync_sampling_title">Audio sampling</string>
+    <string name="audio_sync_sampling_description">Listens to dialogue ahead of playback so syncing finishes sooner. Low is recommended for Android TV.</string>
+    <string name="audio_sync_sampling_off">Off</string>
+    <string name="audio_sync_sampling_low">Low</string>
+    <string name="audio_sync_sampling_high">High</string>
+</resources>
