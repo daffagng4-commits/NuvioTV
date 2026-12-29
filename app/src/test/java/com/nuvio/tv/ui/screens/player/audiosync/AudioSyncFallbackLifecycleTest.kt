@@ -16,7 +16,7 @@ class AudioSyncFallbackLifecycleTest {
         var releaseCalls = 0
 
         fun asHandle(): AudioSyncFallbackRegistry.Handle = object : AudioSyncFallbackRegistry.Handle {
-            override fun stop(restoreOriginalOnMpv: Boolean) {
+            override fun stop(restoreOriginalOnMpv: Boolean, clearUiSnapshot: Boolean) {
                 stopCalls++
                 lastRestoreOriginal = restoreOriginalOnMpv
                 events += "stop:$id:$restoreOriginalOnMpv"
