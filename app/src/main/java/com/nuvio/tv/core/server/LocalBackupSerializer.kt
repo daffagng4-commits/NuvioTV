@@ -1,0 +1,254 @@
+package com.nuvio.tv.core.server
+
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonParser
+import com.google.gson.JsonSyntaxException
+import com.nuvio.tv.data.local.InternalPlayerEngine
+import com.nuvio.tv.domain.model.AppFont
+import com.nuvio.tv.domain.model.AppTheme
+import com.nuvio.tv.domain.model.HomeLayout
+
+/**
+ * Pure JVM serializer and strict validator for token-free local backup JSON files.
+ * Only explicitly allowlisted fields are exported or accepted on restore.
+ */
+object LocalBackupSerializer {
+    const val CURRENT_SCHEMA_VERSION = 1
+    const val MAX_BACKUP_PAYLOAD_BYTES = 512 * 1024
+    const val MAX_ADDON_URLS = 200
+
+    private val gson = GsonBuilder().setPrettyPrinting().create()
+
+    // Strictly non-entitlement standard themes (excludes CUSTOM and supporter themes).
+    val STANDARD_THEME_NAMES: Set<String> = setOf(
+        AppTheme.WHITE.name,
+        AppTheme.CRIMSON.name,
+        AppTheme.OCEAN.name,
+        AppTheme.VIOLET.name,
+        AppTheme.EMERALD.name,
+        AppTheme.AMBER.name,
+        AppTheme.ROSE.name,
+    )
+
+    val ALLOWED_PLAYER_ENGINES: Set<String> = InternalPlayerEngine.entries.map { it.name }.toSet()
+    val ALLOWED_SAMPLING_MODES: Set<String> = setOf("OFF", "LOW", "HIGH")
+    val ALLOWED_HOME_LAYOUTS: Set<String> = HomeLayout.entries.map { it.name }.toSet()
+    val ALLOWED_APP_FONTS: Set<String> = AppFont.entries.map { it.name }.toSet()
+    val ALLOWED_AUTOSYNC_TOLERANCES: Set<Int> = setOf(0, 100, 200, 300, 400, 500)
+
+    fun sanitizeForExport(payload: LocalBackupPayload): LocalBackupPayload {
+        val cleanAddons = payload.addons?.let { section ->
+            val cleanUrls = section.urls
+                .map { it.trim() }
+                .filter(::isValidHttpUrl)
+                .distinctBy { it.lowercase() }
+            val allowedUrlKeys = cleanUrls.toSet()
+            val cleanStates = section.enabledStates
+                .mapKeys { (url, _) -> url.trim() }
+                .filterKeys { key -> key in allowedUrlKeys }
+            AddonsBackupSection(urls = cleanUrls, enabledStates = cleanStates)
+        }
+
+        val cleanPlayer = payload.player?.let { section ->
+            PlayerBackupSection(
+                internalPlayerEngine = section.internalPlayerEngine?.takeIf { it in ALLOWED_PLAYER_ENGINES },
+                useLibass = section.useLibass,
+                subtitlePreferredLanguage = section.subtitlePreferredLanguage?.trim()?.takeIf { it.isNotEmpty() },
+                subtitleSecondaryLanguage = section.subtitleSecondaryLanguage?.trim()?.takeIf { it.isNotEmpty() },
+                subtitleSize = section.subtitleSize?.coerceIn(50, 200),
+                subtitleVerticalOffset = section.subtitleVerticalOffset?.coerceIn(-20, 50),
+                subtitleBold = section.subtitleBold,
+                subtitleTextColor = section.subtitleTextColor,
+                subtitleBackgroundColor = section.subtitleBackgroundColor,
+                subtitleOutlineEnabled = section.subtitleOutlineEnabled,
+                subtitleOutlineColor = section.subtitleOutlineColor,
+                subtitleOutlineWidth = section.subtitleOutlineWidth?.coerceIn(1, 5),
+                autoSyncEnabled = section.autoSyncEnabled,
+                autoSyncAggressiveMode = section.autoSyncAggressiveMode,
+                autoSyncToleranceMs = section.autoSyncToleranceMs?.takeIf { it in ALLOWED_AUTOSYNC_TOLERANCES },
+                audioSyncFallbackEnabled = section.audioSyncFallbackEnabled,
+                audioSyncSamplingMode = section.audioSyncSamplingMode?.takeIf { it in ALLOWED_SAMPLING_MODES },
+            )
+        }
+
+        val cleanLayout = payload.layoutAndTheme?.let { section ->
+            LayoutThemeBackupSection(
+                homeLayout = section.homeLayout?.takeIf { it in ALLOWED_HOME_LAYOUTS },
+                appTheme = section.appTheme?.takeIf { it in STANDARD_THEME_NAMES },
+                appFont = section.appFont?.takeIf { it in ALLOWED_APP_FONTS },
+                amoledMode = section.amoledMode,
+                heroSectionEnabled = section.heroSectionEnabled,
+                sidebarCollapsedByDefault = section.sidebarCollapsedByDefault,
+                modernSidebarEnabled = section.modernSidebarEnabled,
+                modernLandscapePostersEnabled = section.modernLandscapePostersEnabled,
+                continueWatchingEnabled = section.continueWatchingEnabled,
+                posterLabelsEnabled = section.posterLabelsEnabled,
+            )
+        }
+
+        return LocalBackupPayload(
+            schemaVersion = CURRENT_SCHEMA_VERSION,
+            exportedAtUtc = payload.exportedAtUtc,
+            appVersion = payload.appVersion,
+            addons = cleanAddons,
+            player = cleanPlayer,
+            layoutAndTheme = cleanLayout,
+        )
+    }
+
+    fun encode(payload: LocalBackupPayload): String =
+        gson.toJson(sanitizeForExport(payload))
+
+    fun parseAndValidate(rawJson: String): LocalBackupValidationResult {
+        if (rawJson.isBlank()) {
+            return LocalBackupValidationResult.Invalid("File backup kosong.")
+        }
+        val byteSize = rawJson.toByteArray(Charsets.UTF_8).size
+        if (byteSize > MAX_BACKUP_PAYLOAD_BYTES) {
+            return LocalBackupValidationResult.Invalid(
+                "Ukuran file backup terlalu besar (maksimal ${MAX_BACKUP_PAYLOAD_BYTES / 1024} KB)."
+            )
+        }
+
+        val root = try {
+            JsonParser.parseString(rawJson)
+        } catch (_: JsonSyntaxException) {
+            return LocalBackupValidationResult.Invalid("Format JSON tidak valid.")
+        } catch (_: Exception) {
+            return LocalBackupValidationResult.Invalid("Gagal membaca file JSON backup.")
+        }
+
+        if (!root.isJsonObject) {
+            return LocalBackupValidationResult.Invalid("Isi backup harus berupa objek JSON.")
+        }
+
+        val obj = root.asJsonObject
+        val schemaEl = obj.get("schemaVersion")
+            ?: return LocalBackupValidationResult.Invalid("Field schemaVersion tidak ditemukan.")
+        val schemaVersion = runCatching {
+            if (!schemaEl.isJsonPrimitive || !schemaEl.asJsonPrimitive.isNumber) null
+            else schemaEl.asInt
+        }.getOrNull()
+            ?: return LocalBackupValidationResult.Invalid("Nilai schemaVersion harus berupa angka.")
+        if (schemaVersion != CURRENT_SCHEMA_VERSION) {
+            return LocalBackupValidationResult.Invalid(
+                "Versi schema backup ($schemaVersion) tidak didukung (didukung: $CURRENT_SCHEMA_VERSION)."
+            )
+        }
+
+        val parsed = try {
+            gson.fromJson(obj, LocalBackupPayload::class.java)
+        } catch (_: Exception) {
+            return LocalBackupValidationResult.Invalid("Struktur field backup tidak sesuai.")
+        } ?: return LocalBackupValidationResult.Invalid("Data backup tidak terbaca.")
+
+        if (parsed.addons == null && parsed.player == null && parsed.layoutAndTheme == null) {
+            return LocalBackupValidationResult.Invalid(
+                "Backup tidak memiliki bagian data yang dapat dipulihkan (addons / player / layoutAndTheme)."
+            )
+        }
+
+        val validatedAddons = parsed.addons?.let { section ->
+            if (section.urls.size > MAX_ADDON_URLS) {
+                return LocalBackupValidationResult.Invalid(
+                    "Jumlah addon melebihi batas maksimal ($MAX_ADDON_URLS)."
+                )
+            }
+            val cleanedUrls = ArrayList<String>(section.urls.size)
+            val seen = HashSet<String>()
+            for (rawUrl in section.urls) {
+                val url = rawUrl.trim()
+                if (!isValidHttpUrl(url)) {
+                    return LocalBackupValidationResult.Invalid(
+                        "URL addon tidak valid (harus diawali http:// atau https://): $url"
+                    )
+                }
+                if (seen.add(url.lowercase())) {
+                    cleanedUrls.add(url)
+                }
+            }
+            val cleanedUrlSet = cleanedUrls.toSet()
+            val cleanedStates = section.enabledStates
+                .mapKeys { (k, _) -> k.trim() }
+                .filterKeys { it in cleanedUrlSet }
+            AddonsBackupSection(urls = cleanedUrls, enabledStates = cleanedStates)
+        }
+
+        val validatedPlayer = parsed.player?.let { section ->
+            if (section.internalPlayerEngine != null && section.internalPlayerEngine !in ALLOWED_PLAYER_ENGINES) {
+                return LocalBackupValidationResult.Invalid(
+                    "Engine player tidak dikenal: ${section.internalPlayerEngine}"
+                )
+            }
+            if (section.audioSyncSamplingMode != null && section.audioSyncSamplingMode !in ALLOWED_SAMPLING_MODES) {
+                return LocalBackupValidationResult.Invalid(
+                    "Mode sampling Audio Sync tidak dikenal: ${section.audioSyncSamplingMode}"
+                )
+            }
+            if (section.subtitleSize != null && section.subtitleSize !in 50..200) {
+                return LocalBackupValidationResult.Invalid(
+                    "Ukuran subtitle harus di antara 50 sampai 200."
+                )
+            }
+            if (section.subtitleVerticalOffset != null && section.subtitleVerticalOffset !in -20..50) {
+                return LocalBackupValidationResult.Invalid(
+                    "Posisi vertikal subtitle harus di antara -20 sampai 50."
+                )
+            }
+            if (section.subtitleOutlineWidth != null && section.subtitleOutlineWidth !in 1..5) {
+                return LocalBackupValidationResult.Invalid(
+                    "Ketebalan garis tepi subtitle harus di antara 1 sampai 5."
+                )
+            }
+            if (section.autoSyncToleranceMs != null && section.autoSyncToleranceMs !in ALLOWED_AUTOSYNC_TOLERANCES) {
+                return LocalBackupValidationResult.Invalid(
+                    "Toleransi AutoSync tidak valid: ${section.autoSyncToleranceMs}"
+                )
+            }
+            section
+        }
+
+        val validatedLayout = parsed.layoutAndTheme?.let { section ->
+            if (section.homeLayout != null && section.homeLayout !in ALLOWED_HOME_LAYOUTS) {
+                return LocalBackupValidationResult.Invalid(
+                    "Layout Home tidak dikenal: ${section.homeLayout}"
+                )
+            }
+            if (section.appFont != null && section.appFont !in ALLOWED_APP_FONTS) {
+                return LocalBackupValidationResult.Invalid(
+                    "Font aplikasi tidak dikenal: ${section.appFont}"
+                )
+            }
+            if (section.appTheme != null && section.appTheme !in STANDARD_THEME_NAMES) {
+                return LocalBackupValidationResult.Invalid(
+                    "Tema tidak diizinkan dalam backup lokal (hanya tema standar non-entitlement): ${section.appTheme}"
+                )
+            }
+            section
+        }
+
+        val sanitizedPayload = LocalBackupPayload(
+            schemaVersion = CURRENT_SCHEMA_VERSION,
+            exportedAtUtc = parsed.exportedAtUtc,
+            appVersion = parsed.appVersion,
+            addons = validatedAddons,
+            player = validatedPlayer,
+            layoutAndTheme = validatedLayout,
+        )
+        val summary = LocalBackupSummary(
+            addonCount = validatedAddons?.urls?.size ?: 0,
+            hasAddonsSection = validatedAddons != null,
+            hasPlayerSection = validatedPlayer != null,
+            hasLayoutThemeSection = validatedLayout != null,
+            exportedAtUtc = sanitizedPayload.exportedAtUtc,
+            appVersion = sanitizedPayload.appVersion,
+        )
+        return LocalBackupValidationResult.Valid(sanitizedPayload, summary)
+    }
+
+    private fun isValidHttpUrl(value: String): Boolean {
+        if (value.isBlank()) return false
+        return value.startsWith("http://", ignoreCase = true) ||
+            value.startsWith("https://", ignoreCase = true)
+    }
+}

@@ -3435,4 +3435,14 @@
     <string name="autosync_label_synced">Auto synced</string>
     <string name="stream_resume_from_time">Resume from %1$s</string>
     <string name="stream_resume_from_percent">Resume from %1$d%%</string>
+    <string name="local_backup_title">Local Backup &amp; Restore (Phone)</string>
+    <string name="local_backup_row_subtitle">Export or restore addon URLs and safe settings as JSON without tokens</string>
+    <string name="local_backup_dialog_subtitle">Open the URL below on your phone (same Wi-Fi/LAN)</string>
+    <string name="local_backup_dialog_hint">Account tokens and API keys (Trakt, SIMKL, MDBList, Debrid, Supabase) are never included.</string>
+    <string name="local_backup_qr_cd">QR code for local backup web page</string>
+    <string name="local_backup_confirm_title">Confirm Local Restore</string>
+    <string name="local_backup_confirm_subtitle">Apply uploaded settings from your phone?</string>
+    <string name="local_backup_btn_apply">Apply</string>
+    <string name="local_backup_btn_cancel">Cancel</string>
+    <string name="local_backup_btn_close">Close</string>
 </resources>

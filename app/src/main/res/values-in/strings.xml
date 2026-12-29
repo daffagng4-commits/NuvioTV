@@ -2442,5 +2442,15 @@
     <string name="trakt_related_error_request_failed">Permintaan terkait Trakt gagal</string>
     <string name="trakt_comments_error_request_failed">Permintaan komentar Trakt gagal</string>
     <string name="trakt_library_error_fetch_list_items">Gagal mengambil item daftar</string>
+    <string name="local_backup_title">Backup &amp; Restore Lokal (via HP)</string>
+    <string name="local_backup_row_subtitle">Ekspor atau pulihkan daftar addon &amp; pengaturan aman (JSON tanpa token)</string>
+    <string name="local_backup_dialog_subtitle">Buka alamat di bawah lewat browser HP (Wi-Fi/LAN yang sama)</string>
+    <string name="local_backup_dialog_hint">Token akun &amp; API key (Trakt, SIMKL, MDBList, Debrid, Supabase) tidak pernah disertakan.</string>
+    <string name="local_backup_qr_cd">Kode QR halaman backup lokal</string>
+    <string name="local_backup_confirm_title">Konfirmasi Restore Lokal</string>
+    <string name="local_backup_confirm_subtitle">Terapkan pengaturan yang dikirim dari HP?</string>
+    <string name="local_backup_btn_apply">Terapkan</string>
+    <string name="local_backup_btn_cancel">Batal</string>
+    <string name="local_backup_btn_close">Tutup</string>
 
 </resources>

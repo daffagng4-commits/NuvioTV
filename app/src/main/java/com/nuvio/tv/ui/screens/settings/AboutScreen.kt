@@ -25,10 +25,12 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -73,6 +75,8 @@ fun AboutSettingsContent(
     initialFocusRequester: FocusRequester? = null
 ) {
     val context = LocalContext.current
+    val localBackupViewModel: LocalBackupViewModel = hiltViewModel()
+    val localBackupUiState by localBackupViewModel.uiState.collectAsState()
     val aboutScrollState = rememberScrollState()
     var firstRowFocused by remember { mutableStateOf(false) }
     val firstRowModifier = Modifier.onFocusChanged { firstRowFocused = it.isFocused }
@@ -145,6 +149,13 @@ fun AboutSettingsContent(
                             }
 
                             SettingsActionRow(
+                                title = stringResource(R.string.local_backup_title),
+                                subtitle = stringResource(R.string.local_backup_row_subtitle),
+                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                onClick = { localBackupViewModel.openBackupDialog() }
+                            )
+
+                            SettingsActionRow(
                                 title = stringResource(R.string.about_privacy_policy),
                                 subtitle = stringResource(R.string.about_privacy_policy_subtitle),
                                 trailingIcon = Icons.Default.OpenInNew,
@@ -186,5 +197,14 @@ fun AboutSettingsContent(
                 SettingsVerticalScrollIndicators(state = aboutScrollState)
             }
         }
+    }
+
+    if (localBackupUiState.isDialogOpen) {
+        LocalBackupDialog(
+            uiState = localBackupUiState,
+            onConfirmRestore = { localBackupViewModel.confirmPendingRestore() },
+            onRejectRestore = { localBackupViewModel.rejectPendingRestore() },
+            onDismiss = { localBackupViewModel.closeDialog() }
+        )
     }
 }
