@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
@@ -4275,6 +4276,7 @@ private fun SpeedSelectionDialog(
     }
 
     LaunchedEffect(selectedIndex) {
+        listState.scrollToItem(selectedIndex)
         runCatching { speedFocusRequesters[selectedIndex].requestFocus() }
     }
 
@@ -4299,6 +4301,7 @@ private fun SpeedSelectionDialog(
 
                 LazyColumn(
                     state = listState,
+                    modifier = Modifier.heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                     contentPadding = PaddingValues(top = NuvioTheme.spacing.xs)
                 ) {
@@ -4306,7 +4309,7 @@ private fun SpeedSelectionDialog(
                         SpeedItem(
                             modifier = Modifier.focusRequester(speedFocusRequesters[index]),
                             speed = speed,
-                            isSelected = speed == currentSpeed,
+                            isSelected = abs(speed - currentSpeed) < 0.001f,
                             onClick = { onSpeedSelected(speed) }
                         )
                     }
@@ -4413,7 +4416,7 @@ private fun SpeedItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (speed == 1f) stringResource(R.string.player_speed_normal) else "${speed}x",
+                text = if (abs(speed - 1f) < 0.001f) stringResource(R.string.player_speed_normal) else formatPlaybackSpeedLabel(speed),
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (isSelected) NuvioTheme.colors.Primary else NuvioTheme.colors.TextPrimary
             )

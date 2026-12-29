@@ -99,6 +99,7 @@ jobs:
           ./gradlew :app:testFullReleaseUnitTest \
             --tests "com.nuvio.tv.updater.*" \
             --tests "com.nuvio.tv.ui.screens.player.Subtitle*" \
+            --tests "com.nuvio.tv.ui.screens.player.PlaybackSpeedOptionsTest" \
             --tests "com.nuvio.tv.ui.screens.player.audiosync.*" \
             --tests "com.nuvio.tv.ui.screens.player.autosync.*" \
             :app:assembleFullRelease \
