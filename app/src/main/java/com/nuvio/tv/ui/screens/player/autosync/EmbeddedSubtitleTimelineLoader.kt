@@ -59,7 +59,36 @@ internal object EmbeddedSubtitleTimelineLoader {
     private const val LAST_MKV_CUE_ESTIMATED_DURATION_MS = 2_000L
     private const val MAX_MKV_INTER_CUE_ESTIMATED_DURATION_MS = 4_000L
     private const val MATROSKA_PGS_CODEC_ID = "S_HDMV/PGS"
+    private const val MATROSKA_VOBSUB_CODEC_ID = "S_VOBSUB"
     private const val MATROSKA_ASS_CODEC_ID = "S_TEXT/ASS"
+
+    internal fun isMatroskaImageSubtitleCodec(codecId: String?): Boolean =
+        codecId.equals(MATROSKA_PGS_CODEC_ID, ignoreCase = true) ||
+            codecId.equals(MATROSKA_VOBSUB_CODEC_ID, ignoreCase = true)
+
+    internal fun matroskaImageReferenceKind(codecId: String?): String? = when {
+        codecId.equals(MATROSKA_PGS_CODEC_ID, ignoreCase = true) -> "PGS"
+        codecId.equals(MATROSKA_VOBSUB_CODEC_ID, ignoreCase = true) -> "VobSub"
+        else -> null
+    }
+
+    internal fun buildIndexedTimelineForCodecForTest(
+        codecId: String,
+        startAndDurationMs: List<Pair<Long, Long?>>,
+        peerDialogueCueCount: Int? = null,
+    ): List<SubtitleSyncCue> {
+        val sorted = startAndDurationMs
+            .map { (startMs, durationMs) -> PendingIndexedCue(startMs, durationMs) }
+            .sortedBy { it.startTimeMs }
+            .distinctBy { it.startTimeMs }
+        return when {
+            codecId.equals(MATROSKA_PGS_CODEC_ID, ignoreCase = true) ->
+                buildPgsIndexedTimeline(sorted = sorted, peerDialogueCueCount = peerDialogueCueCount).cues
+            codecId.equals(MATROSKA_VOBSUB_CODEC_ID, ignoreCase = true) ->
+                buildVobSubIndexedTimeline(sorted = sorted).cues
+            else -> buildDefaultIndexedTimeline(sorted = sorted).cues
+        }
+    }
     private const val MATROSKA_SSA_CODEC_ID = "S_TEXT/SSA"
     private const val MIN_INDEXED_CUES = 8
     private const val MIN_INDEXED_SPAN_MS = 30_000L
@@ -445,6 +474,7 @@ internal object EmbeddedSubtitleTimelineLoader {
                 roleFlags = roleFlags,
                 generation = -1L,
                 estimatedEndStartsMs = parsedTimeline.estimatedEndStartsMs,
+                referenceKind = matroskaImageReferenceKind(track.codecId),
             )
         }
 
@@ -1151,7 +1181,7 @@ internal object EmbeddedSubtitleTimelineLoader {
         val peerDialogueCueCounts = subtitleTracks
             .asSequence()
             .filter { track ->
-                !track.codecId.equals(MATROSKA_PGS_CODEC_ID, ignoreCase = true) &&
+                !isMatroskaImageSubtitleCodec(track.codecId) &&
                     !track.forced &&
                     !track.commentary
             }
@@ -1171,13 +1201,17 @@ internal object EmbeddedSubtitleTimelineLoader {
                 .sortedBy { it.startTimeMs }
                 .distinctBy { it.startTimeMs }
 
-            if (tracksByNumber[trackNumber]?.codecId.equals(MATROSKA_PGS_CODEC_ID, ignoreCase = true)) {
-                buildPgsIndexedTimeline(
-                    sorted = sorted,
-                    peerDialogueCueCount = peerDialogueCueCount,
-                )
-            } else {
-                buildDefaultIndexedTimeline(sorted)
+            when {
+                tracksByNumber[trackNumber]?.codecId.equals(MATROSKA_PGS_CODEC_ID, ignoreCase = true) -> {
+                    buildPgsIndexedTimeline(
+                        sorted = sorted,
+                        peerDialogueCueCount = peerDialogueCueCount,
+                    )
+                }
+                tracksByNumber[trackNumber]?.codecId.equals(MATROSKA_VOBSUB_CODEC_ID, ignoreCase = true) -> {
+                    buildVobSubIndexedTimeline(sorted = sorted)
+                }
+                else -> buildDefaultIndexedTimeline(sorted)
             }
         }
     }
@@ -1256,6 +1290,15 @@ internal object EmbeddedSubtitleTimelineLoader {
             estimatedEndStartsMs = emptySet(),
         )
     }
+
+    /**
+     * VobSub (`S_VOBSUB`) tracks store bitmap timestamps without OCR text. Use their cue timing
+     * directly (honoring explicit durations when present, conservative estimated durations when
+     * absent) so DVD/remux streams without text subtitles can still sync at Tier 2.
+     */
+    private fun buildVobSubIndexedTimeline(
+        sorted: List<PendingIndexedCue>,
+    ): IndexedSubtitleTimeline = buildDefaultIndexedTimeline(sorted)
 
     private fun buildDefaultIndexedTimeline(
         sorted: List<PendingIndexedCue>,

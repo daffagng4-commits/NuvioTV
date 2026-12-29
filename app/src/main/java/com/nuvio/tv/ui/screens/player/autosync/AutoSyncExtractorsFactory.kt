@@ -88,6 +88,7 @@ private class ObservingTextTrackOutput(
     private val trackId: Int,
 ) : TrackOutput {
     private val cueDecoder = CueDecoder()
+    private val imageObserver = LiveImageSubtitleTimestampObserver()
     private var format: Format? = null
     private var buffered = ByteArray(0)
     private var start = 0
@@ -135,10 +136,26 @@ private class ObservingTextTrackOutput(
         if (timeUs == C.TIME_UNSET || size <= 0) return
         val sampleStart = end - offset - size
         val currentFormat = format
-        if (currentFormat?.sampleMimeType.equals("application/pgs", ignoreCase = true)) {
+        val mime = currentFormat?.sampleMimeType
+        if (mime.equals(MimeTypes.APPLICATION_PGS, ignoreCase = true)) {
+            val cue = if (sampleStart >= start && sampleStart + size <= end) {
+                imageObserver.onPgsSample(timeUs / 1_000L, buffered, sampleStart, size)
+            } else {
+                imageObserver.onPgsSample(timeUs / 1_000L, ByteArray(0), 0, 0)
+            }
+            if (cue != null) {
+                recordCue(cue, referenceKind = "PGS")
+            }
             return
         }
-        if (currentFormat?.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES &&
+        if (mime.equals(MimeTypes.APPLICATION_VOBSUB, ignoreCase = true)) {
+            val cue = imageObserver.onVobSubSample(timeUs / 1_000L)
+            if (cue != null) {
+                recordCue(cue, referenceKind = "VobSub")
+            }
+            return
+        }
+        if (mime == MimeTypes.APPLICATION_MEDIA3_CUES &&
             sampleStart >= start && sampleStart + size <= end
         ) {
             val decoded = runCatching { cueDecoder.decode(timeUs, buffered, sampleStart, size) }.getOrNull()
@@ -160,6 +177,13 @@ private class ObservingTextTrackOutput(
     private fun record(startUs: Long, endUs: Long, text: String) {
         val startMs = startUs / 1_000L
         val endMs = if (endUs == C.TIME_UNSET || endUs <= startUs) startMs + 5_000L else max(startMs + 1, endUs / 1_000L)
+        recordCue(
+            cue = SubtitleSyncCue(startTimeMs = startMs, endTimeMs = endMs, text = text),
+            referenceKind = null,
+        )
+    }
+
+    private fun recordCue(cue: SubtitleSyncCue, referenceKind: String?) {
         val currentFormat = format
         EmbeddedSubtitleCueStore.record(
             sourceKey = sourceKey,
@@ -168,7 +192,8 @@ private class ObservingTextTrackOutput(
             label = currentFormat?.label,
             selectionFlags = currentFormat?.selectionFlags ?: 0,
             roleFlags = currentFormat?.roleFlags ?: 0,
-            cue = SubtitleSyncCue(startTimeMs = startMs, endTimeMs = endMs, text = text),
+            cue = cue,
+            referenceKind = referenceKind,
         )
     }
 
@@ -184,6 +209,105 @@ private class ObservingTextTrackOutput(
         }
         data.copyInto(buffered, end, offset, offset + length)
         end += length
+    }
+}
+
+/**
+ * Extracts timestamp-only subtitle intervals from live PGS (`application/pgs`) and VobSub
+ * (`application/vobsub`) packets without OCR. Used when MKV Cues do not index image subtitles.
+ */
+internal class LiveImageSubtitleTimestampObserver {
+    private var pendingPgsStartMs: Long? = null
+    private var lastVobSubStartMs: Long = Long.MIN_VALUE
+
+    fun onPgsSample(timeMs: Long, data: ByteArray, offset: Int, size: Int): SubtitleSyncCue? {
+        if (timeMs < 0L) return null
+        val pcsObjectCount = readPgsPcsObjectCount(data, offset, size)
+        if (pcsObjectCount != null) {
+            return if (pcsObjectCount == 0) {
+                val startMs = pendingPgsStartMs ?: return null
+                pendingPgsStartMs = null
+                if (timeMs > startMs) {
+                    val endMs = minOf(timeMs, startMs + MAX_LIVE_IMAGE_CUE_DURATION_MS)
+                    SubtitleSyncCue(startTimeMs = startMs, endTimeMs = endMs, text = "")
+                } else {
+                    null
+                }
+            } else {
+                val previous = pendingPgsStartMs
+                pendingPgsStartMs = timeMs
+                if (previous != null && timeMs > previous) {
+                    val endMs = minOf(timeMs, previous + DEFAULT_LIVE_IMAGE_CUE_DURATION_MS)
+                    SubtitleSyncCue(startTimeMs = previous, endTimeMs = endMs, text = "")
+                } else {
+                    null
+                }
+            }
+        }
+
+        // Conservative display/clear alternation when container strips PCS headers.
+        val previous = pendingPgsStartMs
+        return if (previous == null) {
+            pendingPgsStartMs = timeMs
+            null
+        } else {
+            val delta = timeMs - previous
+            if (delta in 150L..MAX_LIVE_IMAGE_CUE_DURATION_MS) {
+                pendingPgsStartMs = null
+                SubtitleSyncCue(startTimeMs = previous, endTimeMs = timeMs, text = "")
+            } else {
+                pendingPgsStartMs = timeMs
+                if (delta > MAX_LIVE_IMAGE_CUE_DURATION_MS) {
+                    SubtitleSyncCue(
+                        startTimeMs = previous,
+                        endTimeMs = previous + DEFAULT_LIVE_IMAGE_CUE_DURATION_MS,
+                        text = "",
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    fun onVobSubSample(timeMs: Long): SubtitleSyncCue? {
+        if (timeMs < 0L || timeMs <= lastVobSubStartMs) return null
+        lastVobSubStartMs = timeMs
+        return SubtitleSyncCue(
+            startTimeMs = timeMs,
+            endTimeMs = timeMs + DEFAULT_VOBSUB_LIVE_DURATION_MS,
+            text = "",
+        )
+    }
+
+    fun reset() {
+        pendingPgsStartMs = null
+        lastVobSubStartMs = Long.MIN_VALUE
+    }
+
+    private fun readPgsPcsObjectCount(data: ByteArray, offset: Int, size: Int): Int? {
+        if (size <= 0 || offset < 0 || offset + size > data.size) return null
+        var pos = offset
+        val limit = offset + size
+        while (pos + 3 <= limit) {
+            val segmentType = data[pos].toInt() and 0xFF
+            val segLength = ((data[pos + 1].toInt() and 0xFF) shl 8) or (data[pos + 2].toInt() and 0xFF)
+            val payloadStart = pos + 3
+            val payloadEnd = payloadStart + segLength
+            if (payloadEnd > limit) break
+            if (segmentType == PGS_SEGMENT_PCS && segLength >= 11) {
+                return data[payloadStart + 10].toInt() and 0xFF
+            }
+            pos = payloadEnd
+        }
+        return null
+    }
+
+    companion object {
+        private const val PGS_SEGMENT_PCS = 0x16
+        private const val DEFAULT_LIVE_IMAGE_CUE_DURATION_MS = 4_000L
+        private const val MAX_LIVE_IMAGE_CUE_DURATION_MS = 12_000L
+        private const val DEFAULT_VOBSUB_LIVE_DURATION_MS = 4_000L
     }
 }
 

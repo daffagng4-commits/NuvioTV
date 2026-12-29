@@ -17,6 +17,7 @@ import kotlin.math.sin
 internal class SpeechAnalyzer(
     private val vad: SileroVad,
     private val timeline: SpeechTimeline,
+    private val preFilter: VocalBandFilter? = VocalBandFilter.createDefault(),
 ) {
     /** Receives every analysed 16 kHz chunk (after warm-up) with its frame and speech probability. */
     interface ChunkListener {
@@ -61,6 +62,7 @@ internal class SpeechAnalyzer(
         running = false
         chunkFill = 0
         historyLength = 0
+        preFilter?.reset()
         vad.reset()
         chunkListener?.onReset()
     }
@@ -94,6 +96,7 @@ internal class SpeechAnalyzer(
             kernel = ResampleKernel.create(sampleRate, SileroVad.SAMPLE_RATE)
         }
         running = true
+        preFilter?.reset()
         vad.reset()
         chunkListener?.onReset()
         chunkFill = 0
@@ -128,7 +131,8 @@ internal class SpeechAnalyzer(
             if (floor(center).toLong() + kernel.halfWidth >= available) break
             val sample = kernel.interpolate(history, historyStart, historyLength, center)
             nextOutputPosition += outputStep
-            chunk[chunkFill++] = sample
+            val filtered = preFilter?.processSample(sample) ?: sample
+            chunk[chunkFill++] = filtered
             if (chunkFill == SileroVad.CHUNK_SAMPLES) {
                 chunkFill = 0
                 val probability = vad.process(chunk)

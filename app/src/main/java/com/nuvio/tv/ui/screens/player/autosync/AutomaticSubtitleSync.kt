@@ -1119,6 +1119,7 @@ internal object AutomaticSubtitleSync {
                 subtitleHeaders = headersForCandidate(winningMember.candidate.url),
                 subtitleBody = winningMember.loaded.rawBody,
                 timeline = memberMatch.timeline,
+                referenceSourceLabel = memberMatch.track.referenceKind?.let { "Ref $it" },
             )
         }
         if (result != null) {
@@ -2032,6 +2033,7 @@ internal data class ReferenceTrack(
     val generation: Long = 0L,
     val estimatedEndStartsMs: Set<Long> = emptySet(),
     val sampled: Boolean = false,
+    val referenceKind: String? = null,
 )
 
 /** Thread-safe accumulation of the embedded text timing already passing through Media3. */
@@ -2045,6 +2047,7 @@ internal object EmbeddedSubtitleCueStore {
         var label: String?,
         var selectionFlags: Int,
         var roleFlags: Int,
+        var referenceKind: String? = null,
         val cues: LinkedHashMap<String, SubtitleSyncCue> = linkedMapOf(),
     )
 
@@ -2121,6 +2124,7 @@ internal object EmbeddedSubtitleCueStore {
         selectionFlags: Int,
         roleFlags: Int,
         cue: SubtitleSyncCue,
+        referenceKind: String? = null,
     ) {
         if (sourceKey.isBlank() || trackKey.isBlank()) return
 
@@ -2133,6 +2137,7 @@ internal object EmbeddedSubtitleCueStore {
                         label = label,
                         selectionFlags = selectionFlags,
                         roleFlags = roleFlags,
+                        referenceKind = referenceKind,
                     )
                 }
 
@@ -2140,6 +2145,7 @@ internal object EmbeddedSubtitleCueStore {
             track.label = track.label ?: label
             track.selectionFlags = track.selectionFlags or selectionFlags
             track.roleFlags = track.roleFlags or roleFlags
+            track.referenceKind = track.referenceKind ?: referenceKind
 
             val cueKey = "${cue.startTimeMs}:${cue.endTimeMs}:${cue.text}"
             track.cues[cueKey] = cue
@@ -2174,6 +2180,7 @@ internal object EmbeddedSubtitleCueStore {
                         selectionFlags = track.selectionFlags,
                         roleFlags = track.roleFlags,
                         generation = generation,
+                        referenceKind = track.referenceKind,
                     )
                 }
             }
