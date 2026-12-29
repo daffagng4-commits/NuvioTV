@@ -931,7 +931,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                 },
                 gainAudioProcessor = gainAudioProcessor,
                 nightModeAudioProcessor = nightModeAudioProcessor,
-                playbackAudioTap = com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps.tapFor(this),
+                wrapBaseAudioSink = { baseSink ->
+                    com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps.wrapAudioSink(this, baseSink)
+                },
                 downmixEnabled = effectiveDownmixEnabled,
                 audioOutputChannels = effectiveAudioOutputChannels,
                 downmixNormalizationEnabled = !playerSettings.maintainOriginalAudioOnDownmix,
@@ -2178,8 +2180,7 @@ private class SubtitleOffsetRenderersFactory(
     private val videoBoundsFractionProvider: () -> RectF?,
     private val gainAudioProcessor: GainAudioProcessor,
     private val nightModeAudioProcessor: NightModeAudioProcessor,
-    private val playbackAudioTap: com.nuvio.tv.ui.screens.player.audiosync.PlaybackAudioTap =
-        com.nuvio.tv.ui.screens.player.audiosync.PlaybackAudioTap(),
+    private val wrapBaseAudioSink: (AudioSink) -> AudioSink = { it },
     private val downmixEnabled: Boolean,
     private val audioOutputChannels: com.nuvio.tv.data.local.AudioOutputChannels,
     private val downmixNormalizationEnabled: Boolean,
@@ -2265,8 +2266,8 @@ private class SubtitleOffsetRenderersFactory(
         }
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf(gainAudioProcessor, nightModeAudioProcessor, playbackAudioTap))
-        val baseAudioSink = builder.build()
+            .setAudioProcessors(arrayOf(gainAudioProcessor, nightModeAudioProcessor))
+        val baseAudioSink = wrapBaseAudioSink(builder.build())
         val playbackSpeedAwareAudioSink = PlaybackSpeedAwareAudioSink(
             sink = baseAudioSink,
             initialForcePcm = initialForcePcm,

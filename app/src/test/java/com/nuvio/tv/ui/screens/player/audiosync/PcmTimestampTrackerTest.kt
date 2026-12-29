@@ -3,10 +3,14 @@
 package com.nuvio.tv.ui.screens.player.audiosync
 
 import androidx.media3.common.C
-import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.audio.AudioSink
 import java.io.File
+import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,7 +60,13 @@ class PcmTimestampTrackerTest {
         val timeline = SpeechTimeline()
         val analyzer = analyzer(timeline)
         var deliveredFrames = 0
-        val tap = PlaybackAudioTap(enabledProvider = { true })
+        val tap = PlaybackAudioTap(
+            sink = sink { buffer ->
+                buffer.position(buffer.limit())
+                true
+            },
+            enabledProvider = { true },
+        )
         tap.setListener(
             object : PlaybackPcmListener {
                 override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long) =
@@ -68,12 +78,12 @@ class PcmTimestampTrackerTest {
                 }
             },
         )
-        tap.configure(pcmFormat())
+        tap.configure(pcmFormat(), 0, null)
+        // A codec may reuse the same ByteBuffer object for a new, fully consumed output buffer.
         val buffer = ByteBuffer.allocate(960 * 6 * 2)
         repeat(300) { index ->
             buffer.clear()
-            tap.tapBuffer(buffer, 48_000, 6, C.ENCODING_PCM_16BIT, 352_000_000L + (index / 8) * 160_000L)
-            assertEquals("tapBuffer must not advance caller buffer position", 0, buffer.position())
+            assertTrue(tap.handleBuffer(buffer, 352_000_000L + (index / 8) * 160_000L, 1))
         }
         assertEquals(300 * 960, deliveredFrames)
         assertEquals(1L, analyzer.starts)
@@ -81,9 +91,22 @@ class PcmTimestampTrackerTest {
     }
 
     @Test
-    fun flushResetsPlaybackTapPcmClock() {
+    fun partiallyConsumedBufferIsNotAnalyzedTwiceButNextBufferWithSamePtsIs() {
+        var calls = 0
         val times = mutableListOf<Long>()
-        val tap = PlaybackAudioTap(enabledProvider = { true })
+        val tap = PlaybackAudioTap(
+            sink = sink { buffer ->
+                calls++
+                if (calls % 2 == 1) {
+                    buffer.position(buffer.position() + 12)
+                    false
+                } else {
+                    buffer.position(buffer.limit())
+                    true
+                }
+            },
+            enabledProvider = { true },
+        )
         tap.setListener(
             object : PlaybackPcmListener {
                 override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long) = true
@@ -94,16 +117,17 @@ class PcmTimestampTrackerTest {
                 }
             },
         )
-        tap.configure(pcmFormat())
+        tap.configure(pcmFormat(), 0, null)
         val buffer = ByteBuffer.allocate(960 * 6 * 2)
         repeat(2) {
             buffer.clear()
-            tap.tapBuffer(buffer, 48_000, 6, C.ENCODING_PCM_16BIT, 352_000_000L)
+            assertFalse(tap.handleBuffer(buffer, 352_000_000L, 1))
+            assertTrue(tap.handleBuffer(buffer, 352_000_000L, 1))
         }
         assertEquals(listOf(352_000_000L, 352_020_000L), times)
         tap.flush()
         buffer.clear()
-        tap.tapBuffer(buffer, 48_000, 6, C.ENCODING_PCM_16BIT, 352_000_000L)
+        assertFalse(tap.handleBuffer(buffer, 352_000_000L, 1))
         assertEquals("flush must reset the PCM clock", 352_000_000L, times.last())
     }
 
@@ -115,5 +139,17 @@ class PcmTimestampTrackerTest {
         return SpeechAnalyzer(SileroVad(weights), timeline)
     }
 
-    private fun pcmFormat() = AudioProcessor.AudioFormat(48_000, 6, C.ENCODING_PCM_16BIT)
+    private fun pcmFormat() = Format.Builder()
+        .setSampleMimeType(MimeTypes.AUDIO_RAW)
+        .setChannelCount(6)
+        .setSampleRate(48_000)
+        .setPcmEncoding(C.ENCODING_PCM_16BIT)
+        .build()
+
+    private fun sink(handle: (ByteBuffer) -> Boolean): AudioSink = Proxy.newProxyInstance(
+        AudioSink::class.java.classLoader,
+        arrayOf(AudioSink::class.java),
+    ) { _, method, args ->
+        if (method.name == "handleBuffer") handle(args!![0] as ByteBuffer) else null
+    } as AudioSink
 }

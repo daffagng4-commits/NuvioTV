@@ -3,13 +3,14 @@
 package com.nuvio.tv.ui.screens.player.audiosync
 
 import androidx.media3.common.C
-import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicLong
 
-/** Receives the player's own decoded audio (mono) as it passes through the audio processor chain. */
+/** Receives the player's own decoded audio (mono) as it is handed to the audio output. */
 internal interface PlaybackPcmListener {
     /** Cheap check made per buffer; [mediaTimeUs] is where the buffer starts on the media timeline. */
     fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean
@@ -19,168 +20,126 @@ internal interface PlaybackPcmListener {
 }
 
 /**
- * Fallback audio source as a Media3 [AudioProcessor]: listens to decoded PCM just before it
- * reaches AudioTrack without modifying samples or altering passthrough / Bluetooth capabilities.
+ * Fallback audio source wrapping the base [AudioSink] inside `PlaybackSpeedAwareAudioSink`.
  *
- * When [AudioSyncSettings.fallbackEnabled] is `false`, no [PlaybackPcmListener] is attached, or
- * the format is non-PCM (e.g. AC3/EAC3/Atmos/DTS/TrueHD passthrough), [onConfigure] returns
- * [AudioProcessor.AudioFormat.NOT_SET] and [isActive] is `false`, making it a zero-copy no-op.
+ * Receives decoded PCM together with exact [presentationTimeUs] directly from ExoPlayer (zero
+ * AudioTrack buffer lag and zero playhead polling bias). Nothing is modified; passthrough/offloaded
+ * encoded audio and unsupported PCM encodings are ignored. When disabled or when no
+ * [PlaybackPcmListener] is attached, [handleBuffer] delegates straight to [sink] with zero copy.
+ *
+ * Supported PCM formats are recorded unconditionally in [configure] so attaching a listener or
+ * enabling [AudioSyncSettings.fallbackEnabled] after `configure()` activates on the next buffer
+ * or `flush()` without requiring a reconfigure.
  */
 internal class PlaybackAudioTap(
+    sink: AudioSink,
     private val enabledProvider: () -> Boolean = { AudioSyncSettings.fallbackEnabled.value },
-) : BaseAudioProcessor() {
+) : ForwardingAudioSink(sink) {
     @Volatile
     private var listener: PlaybackPcmListener? = null
 
+    @Volatile
+    private var pcmFormat: Format? = null
+
+    private var outputStreamOffsetUs = 0L
+    private var pendingBuffer: ByteBuffer? = null
     private val pcmClock = PcmTimestampTracker()
-    private val pendingAnchorTimeUs = AtomicLong(C.TIME_UNSET)
-
-    @Volatile
-    private var lastObservedPlayheadUs: Long = C.TIME_UNSET
-
-    @Volatile
-    private var lastReportedAnchorTimeUs: Long = C.TIME_UNSET
-
-    private var configuredFormat: AudioProcessor.AudioFormat = AudioProcessor.AudioFormat.NOT_SET
     private var mono = FloatArray(0)
 
     fun setListener(listener: PlaybackPcmListener?) {
         this.listener = listener
         if (listener == null) {
-            clearAnchors()
+            pendingBuffer = null
         }
     }
 
     fun isTapEnabled(): Boolean = enabledProvider() && listener != null
 
-    /**
-     * Supplies playhead progress from the main thread without feeding continuous AudioTrack buffer
-     * lag back into [pcmClock]. Only the first call after start/flush/reset or a seek jump posts a
-     * fresh timestamp anchor; intermediate buffers advance monotonically by PCM frame count.
-     */
-    fun onPlayheadPositionMs(positionMs: Long) {
-        if (!isTapEnabled()) return
-        val positionUs = positionMs.coerceAtLeast(0L) * 1_000L
-        val previous = lastObservedPlayheadUs
-        val needsAnchor = previous == C.TIME_UNSET ||
-            positionUs < previous - SEEK_BACK_THRESHOLD_US ||
-            positionUs > previous + SEEK_FORWARD_THRESHOLD_US
-        lastObservedPlayheadUs = positionUs
-        if (needsAnchor) {
-            pendingAnchorTimeUs.set(positionUs)
+    /** True once a supported PCM format is configured and tapping is enabled with a listener. */
+    fun isActive(): Boolean = pcmFormat != null && isTapEnabled()
+
+    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        pcmFormat = inputFormat.takeIf {
+            it.sampleMimeType == MimeTypes.AUDIO_RAW &&
+                (it.pcmEncoding == C.ENCODING_PCM_16BIT || it.pcmEncoding == C.ENCODING_PCM_FLOAT) &&
+                it.channelCount > 0 && it.sampleRate > 0
         }
+        pendingBuffer = null
+        pcmClock.reset()
+        super.configure(inputFormat, specifiedBufferSize, outputChannels)
     }
 
-    override fun isActive(): Boolean = super.isActive() && isTapEnabled()
-
-    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (!isTapEnabled()) {
-            configuredFormat = AudioProcessor.AudioFormat.NOT_SET
-            return AudioProcessor.AudioFormat.NOT_SET
-        }
-        val supportedEncoding = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
-            inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
-        if (!supportedEncoding || inputAudioFormat.channelCount <= 0 || inputAudioFormat.sampleRate <= 0) {
-            configuredFormat = AudioProcessor.AudioFormat.NOT_SET
-            return AudioProcessor.AudioFormat.NOT_SET
-        }
-        if (inputAudioFormat != configuredFormat) {
-            pcmClock.reset()
-            lastReportedAnchorTimeUs = C.TIME_UNSET
-            configuredFormat = inputAudioFormat
-        }
-        return inputAudioFormat
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        this.outputStreamOffsetUs = outputStreamOffsetUs
+        pcmClock.reset()
+        super.setOutputStreamOffsetUs(outputStreamOffsetUs)
     }
 
-    override fun queueInput(inputBuffer: ByteBuffer) {
-        if (!inputBuffer.hasRemaining()) return
-        if (isTapEnabled()) {
-            val anchor = pendingAnchorTimeUs.getAndSet(C.TIME_UNSET)
-            if (anchor != C.TIME_UNSET) {
-                lastReportedAnchorTimeUs = anchor
-            }
-            val reportedTimeUs = lastReportedAnchorTimeUs
-            val format = inputAudioFormat
-            if (reportedTimeUs != C.TIME_UNSET && format != AudioProcessor.AudioFormat.NOT_SET) {
-                try {
-                    tapBuffer(
-                        buffer = inputBuffer,
-                        sampleRate = format.sampleRate,
-                        channelCount = format.channelCount,
-                        encoding = format.encoding,
-                        reportedMediaTimeUs = reportedTimeUs,
-                    )
-                } catch (_: Throwable) {
-                    // Never let sync analysis disturb playback.
-                }
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        val format = pcmFormat
+        val currentListener = listener
+        // Retry the same partially consumed buffer only once. Different decoded buffers can
+        // legitimately share a timestamp (e.g. laced Opus), including a reused codec buffer.
+        if (format != null && currentListener != null && enabledProvider() && buffer !== pendingBuffer) {
+            pendingBuffer = buffer
+            try {
+                tap(buffer, format, presentationTimeUs - outputStreamOffsetUs, currentListener)
+            } catch (_: Throwable) {
+                // Never let sync analysis disturb playback.
             }
         }
-        val outputBuffer = replaceOutputBuffer(inputBuffer.remaining())
-        outputBuffer.put(inputBuffer)
-        outputBuffer.flip()
+        val consumed = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (consumed) pendingBuffer = null
+        return consumed
     }
 
-    /**
-     * Reads [buffer] via a duplicate view (never mutating caller position/limit/order), resolves
-     * continuous timestamps with [pcmClock], downmixes to mono favouring centre, and notifies the
-     * listener when [PlaybackPcmListener.wantsPlaybackPcm] returns `true`.
-     */
-    internal fun tapBuffer(
+    override fun flush() {
+        pendingBuffer = null
+        pcmClock.reset()
+        super.flush()
+    }
+
+    override fun handleDiscontinuity() {
+        pendingBuffer = null
+        pcmClock.reset()
+        super.handleDiscontinuity()
+    }
+
+    override fun reset() {
+        pcmFormat = null
+        pendingBuffer = null
+        outputStreamOffsetUs = 0L
+        pcmClock.reset()
+        mono = FloatArray(0)
+        super.reset()
+    }
+
+    private fun tap(
         buffer: ByteBuffer,
-        sampleRate: Int,
-        channelCount: Int,
-        encoding: Int,
+        format: Format,
         reportedMediaTimeUs: Long,
+        currentListener: PlaybackPcmListener,
     ) {
-        val currentListener = listener ?: return
-        if (!enabledProvider()) return
-        val isFloat = when (encoding) {
-            C.ENCODING_PCM_FLOAT -> true
-            C.ENCODING_PCM_16BIT -> false
-            else -> return
-        }
-        if (channelCount <= 0 || sampleRate <= 0) return
+        val channels = format.channelCount
+        val isFloat = format.pcmEncoding == C.ENCODING_PCM_FLOAT
         val bytesPerSample = if (isFloat) 4 else 2
         val data = buffer.duplicate().order(ByteOrder.nativeOrder())
-        val frames = data.remaining() / (bytesPerSample * channelCount)
+        val frames = data.remaining() / (bytesPerSample * channels)
         if (frames <= 0) return
-        val mediaTimeUs = pcmClock.resolve(reportedMediaTimeUs, frames, sampleRate)
-        val durationUs = frames * 1_000_000L / sampleRate
+        val mediaTimeUs = pcmClock.resolve(reportedMediaTimeUs, frames, format.sampleRate)
+        val durationUs = frames * 1_000_000L / format.sampleRate
         if (!currentListener.wantsPlaybackPcm(mediaTimeUs, durationUs)) return
         if (mono.size < frames) mono = FloatArray(frames)
         PcmDownmix.toMono(
             buffer = data,
             startByte = data.position(),
             frames = frames,
-            channels = channelCount,
+            channels = channels,
             isFloat = isFloat,
-            centerIndex = if (channelCount >= 3) 2 else -1,
+            centerIndex = if (channels >= 3) 2 else -1,
             out = mono,
         )
-        currentListener.onPlaybackPcm(mono, frames, sampleRate, mediaTimeUs)
-    }
-
-    override fun onFlush() {
-        pcmClock.reset()
-        clearAnchors()
-    }
-
-    override fun onReset() {
-        pcmClock.reset()
-        clearAnchors()
-        configuredFormat = AudioProcessor.AudioFormat.NOT_SET
-        mono = FloatArray(0)
-    }
-
-    private fun clearAnchors() {
-        pendingAnchorTimeUs.set(C.TIME_UNSET)
-        lastObservedPlayheadUs = C.TIME_UNSET
-        lastReportedAnchorTimeUs = C.TIME_UNSET
-    }
-
-    private companion object {
-        const val SEEK_BACK_THRESHOLD_US = 2_000_000L
-        const val SEEK_FORWARD_THRESHOLD_US = 3_000_000L
+        currentListener.onPlaybackPcm(mono, frames, format.sampleRate, mediaTimeUs)
     }
 }
 

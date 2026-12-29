@@ -9,6 +9,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.text.CuesWithTiming
@@ -47,7 +48,7 @@ internal class AudioSyncFallback private constructor(
     private val scope: CoroutineScope,
     private val player: ExoPlayer,
     private val sidecar: PlayerRuntimeController,
-    private val playbackAudioTap: PlaybackAudioTap,
+    private val playbackAudioTap: PlaybackAudioTap?,
     private val sourceUrl: String,
     sourceHeaders: Map<String, String>,
     private val getSubtitleHeaders: (String) -> Map<String, String>,
@@ -109,7 +110,7 @@ internal class AudioSyncFallback private constructor(
         )
         player.addListener(trackListener)
         controller.onAudioTrackSelected(player.currentTracks.selectedAudioFormat())
-        AudioSyncTaps.attach(controller, playbackAudioTap)
+        AudioSyncTaps.attach(controller, owner = sidecar, tap = playbackAudioTap)
         settingsJob = scope.launch {
             combine(
                 AudioSyncSettings.fallbackEnabled,
@@ -250,7 +251,7 @@ internal class AudioSyncFallback private constructor(
         stop(restoreOriginalOnMpv = false)
         settingsJob?.cancel()
         player.removeListener(trackListener)
-        AudioSyncTaps.detach(controller, playbackAudioTap)
+        AudioSyncTaps.detach(controller, owner = sidecar, tap = playbackAudioTap)
         controller.release()
     }
 
@@ -266,7 +267,6 @@ internal class AudioSyncFallback private constructor(
                 val positionMs = player.currentPosition.coerceAtLeast(0L)
                 val durationMs = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
                 val isPlaying = player.isPlaying
-                playbackAudioTap.onPlayheadPositionMs(positionMs)
                 controller.onPlaybackPosition(positionMs, durationMs)
                 val model = controller.currentModel()
                 if (current != null && model !== appliedModel) {
@@ -384,7 +384,7 @@ internal class AudioSyncFallback private constructor(
             onMimeTypeSelected: (String) -> Unit,
             onSubtitleDelayChanged: (Int) -> Unit,
             getAppliedListener: () -> ((subtitleUrl: String, delayMs: Int) -> Unit)?,
-            playbackAudioTap: PlaybackAudioTap = AudioSyncTaps.tapFor(sidecar),
+            playbackAudioTap: PlaybackAudioTap? = AudioSyncTaps.tapFor(sidecar),
         ): AudioSyncFallback? {
             initialize(context)
             if (!AudioSyncSettings.fallbackEnabled.value) return null
@@ -435,21 +435,34 @@ internal class AudioSyncFallback private constructor(
 
 /**
  * Routes audio the player demuxes or plays to the fallback of the stream being played. The
- * player's extractors and [PlaybackAudioTap] processor are created before [AudioSyncFallback], so
- * they look up the controller's tap here without modifying `PlayerRuntimeController.kt`.
+ * player's extractors and [PlaybackAudioTap] sink wrapper are created before [AudioSyncFallback],
+ * so they look up the controller's tap here without modifying `PlayerRuntimeController.kt`.
  */
 internal object AudioSyncTaps {
     private val lock = Any()
     private val tapsByController = WeakHashMap<PlayerRuntimeController, PlaybackAudioTap>()
+    private val listenersByController =
+        WeakHashMap<PlayerRuntimeController, Pair<AudioSubtitleSyncController, PlaybackPcmListener>>()
 
     @Volatile
     private var active: AudioSubtitleSyncController? = null
 
-    fun tapFor(controller: PlayerRuntimeController): PlaybackAudioTap = synchronized(lock) {
-        tapsByController.getOrPut(controller) { PlaybackAudioTap() }
+    fun wrapAudioSink(controller: PlayerRuntimeController, sink: AudioSink): AudioSink = synchronized(lock) {
+        val tap = PlaybackAudioTap(sink)
+        listenersByController[controller]?.let { (_, listener) -> tap.setListener(listener) }
+        tapsByController[controller] = tap
+        tap
     }
 
-    fun attach(controller: AudioSubtitleSyncController, tap: PlaybackAudioTap? = null) {
+    fun tapFor(controller: PlayerRuntimeController): PlaybackAudioTap? = synchronized(lock) {
+        tapsByController[controller]
+    }
+
+    fun attach(
+        controller: AudioSubtitleSyncController,
+        owner: PlayerRuntimeController? = null,
+        tap: PlaybackAudioTap? = null,
+    ) {
         active = controller
         val listener = object : PlaybackPcmListener {
             override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
@@ -461,21 +474,34 @@ internal object AudioSyncTaps {
                 }
             }
         }
-        if (tap != null) {
-            tap.setListener(listener)
-        } else {
-            synchronized(lock) {
+        synchronized(lock) {
+            if (owner != null) {
+                listenersByController[owner] = controller to listener
+                (tap ?: tapsByController[owner])?.setListener(listener)
+            } else if (tap != null) {
+                tap.setListener(listener)
+            } else {
                 tapsByController.values.forEach { it.setListener(listener) }
             }
         }
     }
 
-    fun detach(controller: AudioSubtitleSyncController, tap: PlaybackAudioTap? = null) {
+    fun detach(
+        controller: AudioSubtitleSyncController,
+        owner: PlayerRuntimeController? = null,
+        tap: PlaybackAudioTap? = null,
+    ) {
         if (active === controller) active = null
-        if (tap != null) {
-            tap.setListener(null)
-        } else {
-            synchronized(lock) {
+        synchronized(lock) {
+            if (owner != null) {
+                val current = listenersByController[owner]
+                if (current == null || current.first === controller) {
+                    listenersByController.remove(owner)
+                    (tap ?: tapsByController[owner])?.setListener(null)
+                }
+            } else if (tap != null) {
+                tap.setListener(null)
+            } else {
                 tapsByController.values.forEach { it.setListener(null) }
             }
         }

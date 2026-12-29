@@ -4,7 +4,9 @@ package com.nuvio.tv.ui.screens.player.audiosync
 
 import androidx.media3.common.C
 import androidx.media3.common.Format
-import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.audio.AudioSink
+import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertArrayEquals
@@ -15,104 +17,221 @@ import org.junit.Test
 
 class PlaybackAudioTapSafetyTest {
     @Test
-    fun disabledFallbackReturnsNotSetAndIsInactiveEvenWithListener() {
-        val tap = PlaybackAudioTap(enabledProvider = { false })
-        tap.setListener(noOpListener())
+    fun disabledFallbackIsInactiveAndPassesThroughWithoutCallingListener() {
+        var listenerCalls = 0
+        var sinkCalls = 0
+        val tap = PlaybackAudioTap(
+            sink = sink { buffer, _, _ ->
+                sinkCalls++
+                buffer.position(buffer.limit())
+                true
+            },
+            enabledProvider = { false },
+        )
+        tap.setListener(
+            object : PlaybackPcmListener {
+                override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean {
+                    listenerCalls++
+                    return true
+                }
 
-        val outputFormat = tap.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+                override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
+                    listenerCalls++
+                }
+            },
+        )
 
-        assertEquals(AudioProcessor.AudioFormat.NOT_SET, outputFormat)
+        tap.configure(pcmFormat(C.ENCODING_PCM_16BIT, channels = 2), 0, null)
+
         assertFalse(tap.isActive())
+        assertTrue(tap.handleBuffer(ByteBuffer.allocate(16), 1_000_000L, 1))
+        assertEquals(1, sinkCalls)
+        assertEquals(0, listenerCalls)
     }
 
     @Test
-    fun activeSettingWithoutListenerReturnsNotSetAndIsInactive() {
-        val tap = PlaybackAudioTap(enabledProvider = { true })
+    fun activeSettingWithoutListenerIsInactiveAndPassesThrough() {
+        var sinkCalls = 0
+        val tap = PlaybackAudioTap(
+            sink = sink { buffer, _, _ ->
+                sinkCalls++
+                buffer.position(buffer.limit())
+                true
+            },
+            enabledProvider = { true },
+        )
 
-        val outputFormat = tap.configure(AudioProcessor.AudioFormat(48_000, 6, C.ENCODING_PCM_FLOAT))
+        tap.configure(pcmFormat(C.ENCODING_PCM_FLOAT, channels = 6), 0, null)
 
-        assertEquals(AudioProcessor.AudioFormat.NOT_SET, outputFormat)
         assertFalse(tap.isActive())
+        assertTrue(tap.handleBuffer(ByteBuffer.allocate(96), 2_000_000L, 1))
+        assertEquals(1, sinkCalls)
+    }
+
+    @Test
+    fun configureWhileDisabledAndNullThenEnableAndFlushActivatesTap() {
+        var enabled = false
+        val receivedTimes = mutableListOf<Long>()
+        val tap = PlaybackAudioTap(
+            sink = sink { buffer, _, _ ->
+                buffer.position(buffer.limit())
+                true
+            },
+            enabledProvider = { enabled },
+        )
+
+        // Configured before the user enables fallback or AudioSyncFallback attaches its listener.
+        tap.configure(pcmFormat(C.ENCODING_PCM_16BIT, channels = 2), 0, null)
+        assertFalse(tap.isActive())
+        assertTrue(tap.handleBuffer(ByteBuffer.allocate(16), 10_000_000L, 1))
+        assertTrue(receivedTimes.isEmpty())
+
+        enabled = true
+        tap.setListener(
+            object : PlaybackPcmListener {
+                override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long) = true
+
+                override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
+                    receivedTimes += mediaTimeUs
+                }
+            },
+        )
+        tap.flush()
+
+        assertTrue(tap.isActive())
+        assertTrue(tap.handleBuffer(ByteBuffer.allocate(16), 12_345_000L, 1))
+        assertEquals(listOf(12_345_000L), receivedTimes)
     }
 
     @Test
     fun nonPcmAndPassthroughEncodingsAreRejectedCleanly() {
-        val tap = PlaybackAudioTap(enabledProvider = { true })
-        tap.setListener(noOpListener())
-        val rejectedEncodings = listOf(
-            C.ENCODING_AC3,
-            C.ENCODING_E_AC3,
-            C.ENCODING_E_AC3_JOC,
-            C.ENCODING_DTS,
-            C.ENCODING_DTS_HD,
-            C.ENCODING_DOLBY_TRUEHD,
-            C.ENCODING_PCM_8BIT,
-            C.ENCODING_PCM_24BIT,
-            C.ENCODING_INVALID,
-            Format.NO_VALUE,
+        var listenerCalls = 0
+        val tap = PlaybackAudioTap(
+            sink = sink { buffer, _, _ ->
+                buffer.position(buffer.limit())
+                true
+            },
+            enabledProvider = { true },
+        )
+        tap.setListener(
+            object : PlaybackPcmListener {
+                override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean {
+                    listenerCalls++
+                    return true
+                }
+
+                override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
+                    listenerCalls++
+                }
+            },
         )
 
-        for (encoding in rejectedEncodings) {
-            val format = AudioProcessor.AudioFormat(48_000, 6, encoding)
-            val result = tap.configure(format)
-            assertEquals("encoding=$encoding must return NOT_SET", AudioProcessor.AudioFormat.NOT_SET, result)
-            assertFalse("encoding=$encoding must keep tap inactive", tap.isActive())
+        val rejectedFormats = listOf(
+            Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AC3).setChannelCount(6).setSampleRate(48_000).build(),
+            Format.Builder().setSampleMimeType(MimeTypes.AUDIO_E_AC3).setChannelCount(6).setSampleRate(48_000).build(),
+            Format.Builder().setSampleMimeType(MimeTypes.AUDIO_E_AC3_JOC).setChannelCount(6).setSampleRate(48_000).build(),
+            Format.Builder().setSampleMimeType(MimeTypes.AUDIO_DTS).setChannelCount(6).setSampleRate(48_000).build(),
+            Format.Builder().setSampleMimeType(MimeTypes.AUDIO_DTS_HD).setChannelCount(8).setSampleRate(48_000).build(),
+            Format.Builder().setSampleMimeType(MimeTypes.AUDIO_TRUEHD).setChannelCount(8).setSampleRate(48_000).build(),
+            pcmFormat(C.ENCODING_PCM_8BIT, channels = 2),
+            pcmFormat(C.ENCODING_PCM_24BIT, channels = 2),
+            pcmFormat(C.ENCODING_INVALID, channels = 2),
+            pcmFormat(Format.NO_VALUE, channels = 2),
+            pcmFormat(C.ENCODING_PCM_16BIT, channels = 0),
+            pcmFormat(C.ENCODING_PCM_FLOAT, channels = 2, sampleRate = 0),
+        )
+
+        for (format in rejectedFormats) {
+            tap.configure(format, 0, null)
+            assertFalse("format=$format must keep tap inactive", tap.isActive())
+            assertTrue(tap.handleBuffer(ByteBuffer.allocate(32), 5_000_000L, 1))
         }
+        assertEquals(0, listenerCalls)
     }
 
     @Test
-    fun validPcmPassesThroughByteForByteAndSwallowsListenerErrors() {
+    fun outputStreamOffsetIsSubtractedAndResetClearsConfiguredFormat() {
+        val receivedTimes = mutableListOf<Long>()
+        val tap = PlaybackAudioTap(
+            sink = sink { buffer, _, _ ->
+                buffer.position(buffer.limit())
+                true
+            },
+            enabledProvider = { true },
+        )
+        tap.setListener(
+            object : PlaybackPcmListener {
+                override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long) = true
+
+                override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
+                    receivedTimes += mediaTimeUs
+                }
+            },
+        )
+
+        tap.configure(pcmFormat(C.ENCODING_PCM_16BIT, channels = 2), 0, null)
+        tap.setOutputStreamOffsetUs(1_000_000L)
+        assertTrue(tap.handleBuffer(ByteBuffer.allocate(16), 5_000_000L, 1))
+        assertEquals(listOf(4_000_000L), receivedTimes)
+
+        tap.reset()
+        assertFalse(tap.isActive())
+    }
+
+    @Test
+    fun validPcmPassesThroughUntouchedAndSwallowsListenerErrors() {
         var calls = 0
-        val tap = PlaybackAudioTap(enabledProvider = { true })
+        val expected = byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08)
+        var actual = ByteArray(0)
+        var forwardedPts = -1L
+        val tap = PlaybackAudioTap(
+            sink = sink { buffer, ptsUs, _ ->
+                forwardedPts = ptsUs
+                actual = ByteArray(buffer.remaining())
+                buffer.get(actual)
+                true
+            },
+            enabledProvider = { true },
+        )
         tap.setListener(
             object : PlaybackPcmListener {
                 override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean = true
 
                 override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
                     calls++
+                    assertEquals(7_500_000L, mediaTimeUs)
                     error("simulated analysis failure")
                 }
             },
         )
-        val inputFormat = AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT)
-
-        assertEquals(inputFormat, tap.configure(inputFormat))
+        tap.configure(pcmFormat(C.ENCODING_PCM_16BIT, channels = 2), 0, null)
         assertTrue(tap.isActive())
 
-        tap.onPlayheadPositionMs(1_000L)
-        val input = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
-        val expected = byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08)
+        val input = ByteBuffer.allocateDirect(expected.size).order(ByteOrder.nativeOrder())
         input.put(expected)
         input.flip()
 
-        tap.queueInput(input)
-        val output = tap.getOutput()
-        val actual = ByteArray(output.remaining())
-        output.get(actual)
-
+        assertTrue(tap.handleBuffer(input, 7_500_000L, 1))
         assertEquals(1, calls)
+        assertEquals(7_500_000L, forwardedPts)
         assertArrayEquals(expected, actual)
     }
 
-    @Test
-    fun invalidChannelCountOrSampleRateIsRejectedCleanly() {
-        val tap = PlaybackAudioTap(enabledProvider = { true })
-        tap.setListener(noOpListener())
+    private fun pcmFormat(encoding: Int, channels: Int, sampleRate: Int = 48_000) = Format.Builder()
+        .setSampleMimeType(MimeTypes.AUDIO_RAW)
+        .setChannelCount(channels)
+        .setSampleRate(sampleRate)
+        .setPcmEncoding(encoding)
+        .build()
 
-        assertEquals(
-            AudioProcessor.AudioFormat.NOT_SET,
-            tap.configure(AudioProcessor.AudioFormat(48_000, 0, C.ENCODING_PCM_16BIT)),
-        )
-        assertFalse(tap.isActive())
-        assertEquals(
-            AudioProcessor.AudioFormat.NOT_SET,
-            tap.configure(AudioProcessor.AudioFormat(0, 2, C.ENCODING_PCM_FLOAT)),
-        )
-        assertFalse(tap.isActive())
-    }
-
-    private fun noOpListener() = object : PlaybackPcmListener {
-        override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long) = true
-        override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) = Unit
-    }
+    private fun sink(handle: (ByteBuffer, Long, Int) -> Boolean): AudioSink = Proxy.newProxyInstance(
+        AudioSink::class.java.classLoader,
+        arrayOf(AudioSink::class.java),
+    ) { _, method, args ->
+        if (method.name == "handleBuffer") {
+            handle(args!![0] as ByteBuffer, args[1] as Long, args[2] as Int)
+        } else {
+            null
+        }
+    } as AudioSink
 }
