@@ -932,7 +932,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 gainAudioProcessor = gainAudioProcessor,
                 nightModeAudioProcessor = nightModeAudioProcessor,
                 wrapBaseAudioSink = { baseSink ->
-                    com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps.wrapAudioSink(this, baseSink)
+                    com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps.wrapAudioSink(this@initializePlayer, baseSink)
                 },
                 downmixEnabled = effectiveDownmixEnabled,
                 audioOutputChannels = effectiveAudioOutputChannels,
