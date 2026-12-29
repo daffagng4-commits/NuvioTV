@@ -438,7 +438,10 @@ internal fun PlayerRuntimeController.toSubtitleConfiguration(subtitle: Subtitle)
         .build()
 }
 
-internal fun PlayerRuntimeController.selectAddonSubtitle(subtitle: Subtitle) {
+internal fun PlayerRuntimeController.selectAddonSubtitle(
+    subtitle: Subtitle,
+    onSidecarEmptyOrFailed: (() -> Unit)? = null,
+) {
     logSwitchTrace(
         stage = "select-addon-subtitle",
         message = "usingMpv=${isUsingMpvEngine()} addonId=${subtitle.id} addonLang=${subtitle.lang} addonName=${subtitle.addonName}"
@@ -532,7 +535,7 @@ internal fun PlayerRuntimeController.selectAddonSubtitle(subtitle: Subtitle) {
                     selectedSubtitleTrackIndex = -1
                 )
             }
-            startSidecarAddonSubtitle(subtitle)
+            startSidecarAddonSubtitle(subtitle, onEmptyOrFailed = onSidecarEmptyOrFailed)
             return@let
         }
 

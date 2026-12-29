@@ -380,7 +380,10 @@ private fun PlayerRuntimeController.captureCurrentSubtitleSelectionForEngineSwit
                 for (i in 0 until group.length) {
                     val format = group.getTrackFormat(i)
                     val trackId = format.id
-                    val isForced = (format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0
+                    val isForced = (format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0 ||
+                        SubtitleTrackHeuristics.isNonDialogueTrackLabel(
+                            listOfNotNull(format.label, format.language, format.id)
+                        )
                     val isAddonTrack =
                         trackId?.contains(PlayerRuntimeController.ADDON_SUBTITLE_TRACK_ID_PREFIX) == true
                     val currentTrack = SelectedExoTextTrack(

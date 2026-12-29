@@ -115,6 +115,22 @@ val singleUniversalApk = truthy(
         ?: env("SINGLE_UNIVERSAL_APK")
 )
 val useDebugReleaseSigning = env("CI_USE_DEBUG_SIGNING").equals("true", ignoreCase = true)
+val appVersionCode = (
+    providers.gradleProperty("APP_VERSION_CODE").orNull
+        ?: env("APP_VERSION_CODE")
+    )?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: 1081
+val appVersionName = (
+    providers.gradleProperty("APP_VERSION_NAME").orNull
+        ?: env("APP_VERSION_NAME")
+    )?.trim()?.takeIf { it.isNotEmpty() } ?: "1.1.1"
+val githubOwner = (
+    providers.gradleProperty("GITHUB_OWNER").orNull
+        ?: env("GITHUB_OWNER")
+    )?.trim()?.takeIf { it.isNotEmpty() } ?: "NuvioMedia"
+val githubRepo = (
+    providers.gradleProperty("GITHUB_REPO").orNull
+        ?: env("GITHUB_REPO")
+    )?.trim()?.takeIf { it.isNotEmpty() } ?: "NuvioTV"
 val useLocalFfmpegDecoder = truthy(
     providers.gradleProperty("useLocalFfmpegDecoder").orNull
         ?: env("USE_LOCAL_FFMPEG_DECODER")
@@ -139,8 +155,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1081
-        versionName = "1.1.1"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${localProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
         buildConfigField("String", "INTRODB_API_URL", "\"${localProperties.getProperty("INTRODB_API_URL", "")}\"")
@@ -181,8 +197,8 @@ android {
         buildConfigField("String", "SENTRY_DSN", buildConfigString(sentryDsn))
 
         // In-app updater (GitHub Releases)
-        buildConfigField("String", "GITHUB_OWNER", "\"NuvioMedia\"")
-        buildConfigField("String", "GITHUB_REPO", "\"NuvioTV\"")
+        buildConfigField("String", "GITHUB_OWNER", buildConfigString(githubOwner))
+        buildConfigField("String", "GITHUB_REPO", buildConfigString(githubRepo))
     }
 
     flavorDimensions += "distribution"

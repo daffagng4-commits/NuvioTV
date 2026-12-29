@@ -118,6 +118,7 @@ internal fun PlayerRuntimeController.stopSidecarAddonSubtitle(clearView: Boolean
 internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
     subtitle: Subtitle,
     rawBodyLoader: (suspend () -> String)? = null,
+    onEmptyOrFailed: (() -> Unit)? = null,
 ): Boolean {
     if (!canAttachAddonSubtitleViaSidecar(subtitle)) return false
 
@@ -165,6 +166,7 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
                     view.setTag(R.id.player_view_sidecar_generation_tag, null)
                     showSidecarCues(view, emptyList())
                 }
+                onEmptyOrFailed?.invoke()
                 return@launch
             }
 
@@ -196,6 +198,7 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
                 view.setTag(R.id.player_view_sidecar_generation_tag, null)
                 showSidecarCues(view, emptyList())
             }
+            onEmptyOrFailed?.invoke()
             // Intentionally no attachAddonSubtitleViaMediaReload — keeps A/V buffer intact.
         }
     }

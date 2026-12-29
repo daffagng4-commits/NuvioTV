@@ -82,6 +82,7 @@ internal fun PlayerRuntimeController.releasePlayer(
     cancelAutomaticSubtitleSync() // AutoSync hook
     AudioSyncFallbackRegistry.release(this)
     SecondaryFallbackTracker.clear(this)
+    StartupAddonSubtitleFailoverTracker.clear(this)
     stopSidecarAddonSubtitle(clearView = true)
     subtitleTimingRefreshJob?.cancel()
     subtitleTimingRefreshJob = null

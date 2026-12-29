@@ -695,7 +695,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
                 )
             } else {
                 val forced = (mpv.getPropertyBoolean("track-list/$i/forced") == true) ||
-                    listOfNotNull(title, language).any { it.contains("forced", ignoreCase = true) }
+                    SubtitleTrackHeuristics.isNonDialogueTrackLabel(listOfNotNull(title, language))
                 MpvTrack(
                     id = id,
                     type = type,

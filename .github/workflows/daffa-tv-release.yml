@@ -85,11 +85,27 @@ jobs:
             echo "NUVIO_RELEASE_STORE_PASSWORD=${STORE_PASSWORD}"
           } >> "${GITHUB_ENV}"
 
-      - name: Build 1 Universal fullRelease APK
+      - name: Test updater/heuristics & Build 1 Universal fullRelease APK
         id: build
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleFullRelease -PsingleUniversalApk=true --parallel --build-cache --no-daemon --stacktrace
+          PATCH=$((100 + GITHUB_RUN_NUMBER))
+          APP_VER_NAME="1.1.${PATCH}"
+          APP_VER_CODE=$((1100 + GITHUB_RUN_NUMBER))
+          VER_TAG="v${APP_VER_NAME}"
+
+          echo "Building ${VER_TAG} (versionCode=${APP_VER_CODE}, updater=${GITHUB_REPOSITORY})"
+
+          ./gradlew :app:testFullReleaseUnitTest \
+            --tests "com.nuvio.tv.updater.*" \
+            --tests "com.nuvio.tv.ui.screens.player.SubtitleTrackHeuristicsTest" \
+            :app:assembleFullRelease \
+            -PsingleUniversalApk=true \
+            -PGITHUB_OWNER=daffagng4-commits \
+            -PGITHUB_REPO=NuvioTV \
+            -PAPP_VERSION_NAME="${APP_VER_NAME}" \
+            -PAPP_VERSION_CODE="${APP_VER_CODE}" \
+            --parallel --build-cache --no-daemon --stacktrace
 
           APK_SRC="app/build/outputs/apk/full/release/app-full-release.apk"
           if [ ! -f "${APK_SRC}" ]; then
@@ -105,31 +121,38 @@ jobs:
           BUILD_TIME_UTC="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 
           {
+            echo "ver_tag=${VER_TAG}"
+            echo "app_ver_name=${APP_VER_NAME}"
+            echo "app_ver_code=${APP_VER_CODE}"
             echo "apk_bytes=${APK_BYTES}"
             echo "apk_mb=${APK_MB}"
             echo "apk_sha256=${APK_SHA256}"
             echo "build_time_utc=${BUILD_TIME_UTC}"
           } >> "${GITHUB_OUTPUT}"
 
-          echo "Built nuvio-tv-daffa.apk (${APK_MB}, ${APK_BYTES} bytes, SHA-256: ${APK_SHA256})"
+          echo "Built ${VER_TAG} -> nuvio-tv-daffa.apk (${APK_MB}, ${APK_BYTES} bytes, SHA-256: ${APK_SHA256})"
 
-      - name: Publish to Rolling Public Release (daffa-latest)
+      - name: Publish Dual Release (SemVer Latest + daffa-latest)
         env:
           GH_TOKEN: ${{ github.token }}
+          VER_TAG: ${{ steps.build.outputs.ver_tag }}
+          APP_VER_NAME: ${{ steps.build.outputs.app_ver_name }}
+          APP_VER_CODE: ${{ steps.build.outputs.app_ver_code }}
           APK_MB: ${{ steps.build.outputs.apk_mb }}
           APK_BYTES: ${{ steps.build.outputs.apk_bytes }}
           APK_SHA256: ${{ steps.build.outputs.apk_sha256 }}
           BUILD_TIME_UTC: ${{ steps.build.outputs.build_time_utc }}
         run: |
           set -euo pipefail
-          TAG="daffa-latest"
-          TITLE="Nuvio TV Daffa (Latest Release)"
+          ROLLING_TAG="daffa-latest"
           SHORT_SHA="${GITHUB_SHA::7}"
 
           cat > release-notes.md <<EOF
-          Rolling universal \`fullRelease\` APK (R8 + Baseline Profile, signed with persistent release keystore).
+          Universal \`fullRelease\` APK (R8 + Baseline Profile, signed with persistent release keystore, in-app updater linked to \`${GITHUB_REPOSITORY}\`).
 
-          - **Download URL (Direct):** https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/nuvio-tv-daffa.apk
+          - **Version:** \`${APP_VER_NAME}\` (\`versionCode ${APP_VER_CODE}\`, tag \`${VER_TAG}\`)
+          - **Direct Download (Rolling):** https://github.com/${GITHUB_REPOSITORY}/releases/download/${ROLLING_TAG}/nuvio-tv-daffa.apk
+          - **Direct Download (Versioned):** https://github.com/${GITHUB_REPOSITORY}/releases/download/${VER_TAG}/nuvio-tv-daffa.apk
           - **Branch:** \`${GITHUB_REF_NAME}\`
           - **Commit:** \`${SHORT_SHA}\` (\`${GITHUB_SHA}\`)
           - **Build Time:** ${BUILD_TIME_UTC}
@@ -137,21 +160,44 @@ jobs:
           - **SHA-256:** \`${APK_SHA256}\`
           EOF
 
-          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            git tag -f "${TAG}" "${GITHUB_SHA}"
-            git push origin -f "refs/tags/${TAG}"
-            gh release upload "${TAG}" nuvio-tv-daffa.apk --clobber --repo "${GITHUB_REPOSITORY}"
-            gh release edit "${TAG}" \
-              --title "${TITLE}" \
+          # 1) Update rolling alias release with --latest=false so it never steals the SemVer Latest pointer.
+          if gh release view "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            git tag -f "${ROLLING_TAG}" "${GITHUB_SHA}"
+            git push origin -f "refs/tags/${ROLLING_TAG}"
+            gh release upload "${ROLLING_TAG}" nuvio-tv-daffa.apk --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release edit "${ROLLING_TAG}" \
+              --title "Nuvio TV Daffa (Latest Rolling APK)" \
+              --notes-file release-notes.md \
+              --draft=false \
+              --prerelease=false \
+              --latest=false \
+              --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${ROLLING_TAG}" nuvio-tv-daffa.apk \
+              --target "${GITHUB_SHA}" \
+              --title "Nuvio TV Daffa (Latest Rolling APK)" \
+              --notes-file release-notes.md \
+              --prerelease=false \
+              --latest=false \
+              --repo "${GITHUB_REPOSITORY}"
+          fi
+
+          # 2) Publish primary SemVer release marked --latest for NuvioTV's in-app updater (/releases/latest).
+          if gh release view "${VER_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            git tag -f "${VER_TAG}" "${GITHUB_SHA}"
+            git push origin -f "refs/tags/${VER_TAG}"
+            gh release upload "${VER_TAG}" nuvio-tv-daffa.apk --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release edit "${VER_TAG}" \
+              --title "Nuvio TV Daffa ${VER_TAG}" \
               --notes-file release-notes.md \
               --draft=false \
               --prerelease=false \
               --latest \
               --repo "${GITHUB_REPOSITORY}"
           else
-            gh release create "${TAG}" nuvio-tv-daffa.apk \
+            gh release create "${VER_TAG}" nuvio-tv-daffa.apk \
               --target "${GITHUB_SHA}" \
-              --title "${TITLE}" \
+              --title "Nuvio TV Daffa ${VER_TAG}" \
               --notes-file release-notes.md \
               --prerelease=false \
               --latest \

@@ -105,6 +105,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
     selectedSubtitle: Subtitle,
     candidateScope: AutoSyncCandidateScope = AutoSyncCandidateScope.STARTUP_SEARCH,
     bypassStartupClaim: Boolean = false,
+    onSidecarEmptyOrFailed: (() -> Unit)? = null,
 ) {
     AutoSyncPreferences.ensureLoaded(context)
     if (!AutoSyncPreferences.isEnabled(context)) return
@@ -161,6 +162,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
             selectedBodyDeferred.await()
                 ?: throw IllegalStateException("Subtitle body unavailable")
         },
+        onEmptyOrFailed = onSidecarEmptyOrFailed,
     )
     if (!started) {
         return
@@ -291,8 +293,10 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
 
             if (resolved == null) {
                 if (!stillRelevant()) return@launch
-                if (activeSidecarSubtitleKey == null) {
-                    startSidecarAddonSubtitle(selectedSubtitle)
+                if (activeSidecarSubtitleKey == null &&
+                    selectedUrl !in StartupAddonSubtitleFailoverTracker.failedUrls(this@maybeRunAutomaticSubtitleSync, sourceUrlAtStart)
+                ) {
+                    startSidecarAddonSubtitle(selectedSubtitle, onEmptyOrFailed = onSidecarEmptyOrFailed)
                 }
                 if (shouldTakeOverWithAudio(analysisOutcome) && audioSyncFallback?.takeOver(selectedUrl) == true) {
                     if (
@@ -396,8 +400,10 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
 
             if (!applied) {
                 if (!stillRelevant()) return@launch
-                if (activeSidecarSubtitleKey == null) {
-                    startSidecarAddonSubtitle(selectedSubtitle)
+                if (activeSidecarSubtitleKey == null &&
+                    selectedUrl !in StartupAddonSubtitleFailoverTracker.failedUrls(this@maybeRunAutomaticSubtitleSync, sourceUrlAtStart)
+                ) {
+                    startSidecarAddonSubtitle(selectedSubtitle, onEmptyOrFailed = onSidecarEmptyOrFailed)
                 }
                 return@launch
             }
