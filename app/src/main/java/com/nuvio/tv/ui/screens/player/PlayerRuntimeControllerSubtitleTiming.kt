@@ -2,6 +2,20 @@ package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.Subtitle
+import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncDiagnosticsFormatter
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncPhase
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncStatus
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncUiSnapshot
+import com.nuvio.tv.ui.screens.player.autosync.AutoSyncLibassSubtitles
+import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSubtitleTextRetimer
+import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSyncedSubtitle
+import com.nuvio.tv.ui.screens.player.autosync.AutomaticSubtitleSync
+import androidx.media3.common.MimeTypes
+import androidx.media3.extractor.text.CuesWithTiming
+import java.io.File
+import java.util.Locale
+import java.util.WeakHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -49,6 +63,34 @@ private const val SUBTITLE_DOWNLOAD_RETRY_DELAY_MS = 350L
 
 private const val AUTO_SYNC_REACTION_COMPENSATION_MS = 300L
 
+private data class ManualSubtitleTimingSession(
+    val streamUrl: String,
+    val subtitleUrl: String,
+    var anchor1: ManualSyncAnchor? = null,
+    var originalRawBody: String? = null,
+    var originalSidecarCues: List<CuesWithTiming>? = null,
+)
+
+private val manualTimingSessions = WeakHashMap<PlayerRuntimeController, ManualSubtitleTimingSession>()
+
+private fun PlayerRuntimeController.getOrCreateManualTimingSession(subtitleUrl: String): ManualSubtitleTimingSession {
+    val existing = synchronized(manualTimingSessions) { manualTimingSessions[this] }
+    if (existing != null && existing.streamUrl == currentStreamUrl && existing.subtitleUrl == subtitleUrl) {
+        return existing
+    }
+    return ManualSubtitleTimingSession(streamUrl = currentStreamUrl, subtitleUrl = subtitleUrl).also {
+        synchronized(manualTimingSessions) { manualTimingSessions[this] = it }
+    }
+}
+
+private fun PlayerRuntimeController.clearManualTimingSession() {
+    synchronized(manualTimingSessions) { manualTimingSessions.remove(this) }
+}
+
+private fun PlayerRuntimeController.stopAutoAndAudioSyncForManualOverride() {
+    cancelAutomaticSubtitleSync()
+}
+
 internal fun PlayerRuntimeController.showSubtitleTimingDialog() {
     _uiState.update {
         it.copy(
@@ -88,10 +130,21 @@ internal fun PlayerRuntimeController.captureSubtitleAutoSyncTime() {
 internal fun PlayerRuntimeController.applySubtitleAutoSyncCue(cueStartTimeMs: Long) {
     val capturePositionMs =
         _uiState.value.subtitleAutoSyncCapturedVideoMs ?: currentPlaybackPositionMs() ?: return
-    val newDelayMs = (capturePositionMs - cueStartTimeMs - AUTO_SYNC_REACTION_COMPENSATION_MS)
+    val selectedSubtitle = _uiState.value.selectedAddonSubtitle
+    stopAutoAndAudioSyncForManualOverride()
+
+    val adjustedVideoMs = (capturePositionMs - AUTO_SYNC_REACTION_COMPENSATION_MS).coerceAtLeast(0L)
+    val newDelayMs = (adjustedVideoMs - cueStartTimeMs)
         .toInt()
         .coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
 
+    if (selectedSubtitle != null) {
+        val session = getOrCreateManualTimingSession(selectedSubtitle.url)
+        session.anchor1 = ManualSyncAnchor(videoMs = adjustedVideoMs, cueMs = cueStartTimeMs)
+    }
+
+    val delayLabel = formatAutoSyncDelay(newDelayMs)
+    val manualLabel = "Manual ($delayLabel)"
     subtitleDelayUs.set(newDelayMs.toLong() * 1000L)
     _exoPlayer?.getAssHandlerCompat()?.let {
         it.subtitleDelayUs = newDelayMs.toLong() * 1000L + streamSubtitleDelayUs.get()
@@ -104,15 +157,270 @@ internal fun PlayerRuntimeController.applySubtitleAutoSyncCue(cueStartTimeMs: Lo
             showControls = false,
             subtitleAutoSyncStatus = context.getString(
                 R.string.subtitle_auto_sync_applied,
-                formatAutoSyncDelay(newDelayMs)
+                delayLabel
             ),
-            subtitleAutoSyncError = null
+            subtitleAutoSyncError = null,
+            subtitleManualSyncAnchor1VideoMs = if (selectedSubtitle != null) adjustedVideoMs else null,
+            subtitleManualSyncAnchor1CueMs = if (selectedSubtitle != null) cueStartTimeMs else null,
+            subtitleManualSyncActiveLabel = manualLabel
+        )
+    }
+    if (selectedSubtitle != null) {
+        val engineLabel = if (isUsingMpvEngine()) "MPV" else if (requestedUseLibassByUser || activePlayerUsesLibass) "ExoPlayer+libass" else "ExoPlayer"
+        SubtitleSyncStatus.publishUiSnapshot(
+            SubtitleSyncUiSnapshot(
+                subtitleUrl = selectedSubtitle.url,
+                engineLabel = engineLabel,
+                phase = SubtitleSyncPhase.ManualSynced(manualLabel),
+                detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
+                    engineLabel = engineLabel,
+                    refOutcome = null,
+                    note = "disinkronkan manual ($delayLabel)",
+                ),
+            ),
         )
     }
     // Remember the delay so it survives to the next session (issue #1063).
     persistTrackPreference()
     refreshActiveSubtitleTrackAfterTimingChange()
     scheduleHideSubtitleDelayOverlay()
+}
+
+internal fun PlayerRuntimeController.applySubtitleTwoPointCue(cueStartTimeMs: Long) {
+    val selectedSubtitle = _uiState.value.selectedAddonSubtitle ?: return
+    val session = getOrCreateManualTimingSession(selectedSubtitle.url)
+    val anchor1 = session.anchor1 ?: run {
+        applySubtitleAutoSyncCue(cueStartTimeMs)
+        return
+    }
+    val capturePositionMs =
+        _uiState.value.subtitleAutoSyncCapturedVideoMs ?: currentPlaybackPositionMs() ?: return
+    val adjustedVideoMs = (capturePositionMs - AUTO_SYNC_REACTION_COMPENSATION_MS).coerceAtLeast(0L)
+    val anchor2 = ManualSyncAnchor(videoMs = adjustedVideoMs, cueMs = cueStartTimeMs)
+
+    when (val result = SubtitleManualSyncMath.computeTwoPointTransform(anchor1, anchor2)) {
+        is TwoPointCalibrationResult.TooClose -> {
+            _uiState.update {
+                it.copy(
+                    subtitleAutoSyncError = "Titik 2 terlalu dekat (${result.separationMs / 1000}s). Gunakan jarak minimal 60 detik."
+                )
+            }
+        }
+        TwoPointCalibrationResult.InvalidOrder -> {
+            _uiState.update {
+                it.copy(subtitleAutoSyncError = "Urutan baris Titik 2 tidak valid untuk kalibrasi 2-titik.")
+            }
+        }
+        is TwoPointCalibrationResult.Success -> {
+            val scaleStr = String.format(Locale.US, "%.3f", result.transform.scale)
+            val clampNote = if (result.clamped) " [dibatasi]" else ""
+            val label = "2-Titik (${scaleStr}x)$clampNote"
+            applyManualSyncTransform(selectedSubtitle, result.transform, label)
+        }
+    }
+}
+
+internal fun PlayerRuntimeController.applySubtitleFpsPreset(preset: FpsConversionPreset) {
+    val selectedSubtitle = _uiState.value.selectedAddonSubtitle ?: return
+    val transform = SubtitleManualSyncMath.computeFpsPresetTransform(
+        preset = preset,
+        currentDelayMs = _uiState.value.subtitleDelayMs,
+    )
+    applyManualSyncTransform(selectedSubtitle, transform, preset.shortLabel)
+}
+
+internal fun PlayerRuntimeController.resetSubtitleManualSync() {
+    val selectedSubtitle = _uiState.value.selectedAddonSubtitle
+    stopAutoAndAudioSyncForManualOverride()
+    val previousSession = synchronized(manualTimingSessions) { manualTimingSessions.remove(this) }
+    AutoSyncSyncedSubtitle.clear()
+    SubtitleSyncStatus.clearUiSnapshot()
+    setSubtitleDelayMs(targetMs = 0, showOverlay = false)
+    _uiState.update {
+        it.copy(
+            showSubtitleTimingDialog = false,
+            showControls = false,
+            subtitleManualSyncAnchor1VideoMs = null,
+            subtitleManualSyncAnchor1CueMs = null,
+            subtitleManualSyncActiveLabel = null,
+            subtitleAutoSyncError = null,
+            subtitleAutoSyncStatus = "Timing subtitle direset ke asli",
+        )
+    }
+    if (selectedSubtitle == null) return
+    val sourceUrlAtStart = currentStreamUrl
+    scope.launch {
+        val rawBody = previousSession
+            ?.takeIf { it.streamUrl == sourceUrlAtStart && it.subtitleUrl == selectedSubtitle.url }
+            ?.originalRawBody
+            ?: runCatching {
+                downloadSubtitleBody(selectedSubtitle.url, selectedSubtitle.lang, selectedSubtitle.headers)
+            }.getOrNull()
+        if (currentStreamUrl != sourceUrlAtStart || _uiState.value.selectedAddonSubtitle?.url != selectedSubtitle.url) {
+            return@launch
+        }
+        val useLibass = requestedUseLibassByUser || activePlayerUsesLibass
+        when {
+            isUsingMpvEngine() -> {
+                selectAddonSubtitle(selectedSubtitle)
+            }
+            useLibass && PlayerSubtitleUtils.mimeTypeFromUrl(selectedSubtitle.url) == MimeTypes.TEXT_SSA -> {
+                val assHandler = _exoPlayer?.getAssHandlerCompat()
+                if (assHandler != null && !rawBody.isNullOrBlank()) {
+                    AutoSyncLibassSubtitles.apply(
+                        assHandler = assHandler,
+                        trackId = buildAddonSubtitleTrackId(selectedSubtitle),
+                        retimedText = SubtitleMojibakeSanitizer.sanitize(rawBody).toString(),
+                    )
+                }
+            }
+            activeSidecarSubtitleKey == selectedSubtitle.url -> {
+                val baseCues = previousSession?.originalSidecarCues
+                    ?: rawBody?.let { body ->
+                        withContext(Dispatchers.Default) {
+                            parseSidecarTimedCuesRobust(SubtitleMojibakeSanitizer.sanitize(body).toString(), selectedSubtitle.url).cues
+                        }
+                    }
+                if (!baseCues.isNullOrEmpty()) {
+                    commitPreparedSidecarSubtitle(
+                        expectedCurrentUrl = selectedSubtitle.url,
+                        newUrl = selectedSubtitle.url,
+                        cues = baseCues,
+                        expectedGeneration = currentSidecarGenerationFor(selectedSubtitle.url),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun PlayerRuntimeController.applyManualSyncTransform(
+    selectedSubtitle: Subtitle,
+    transform: ManualSyncTransform,
+    label: String,
+) {
+    stopAutoAndAudioSyncForManualOverride()
+    val session = getOrCreateManualTimingSession(selectedSubtitle.url)
+    val sourceUrlAtStart = currentStreamUrl
+    val selectedUrl = selectedSubtitle.url
+    val model = transform.toSyncModel()
+    val useLibass = requestedUseLibassByUser || activePlayerUsesLibass
+    val engineLabel = when {
+        isUsingMpvEngine() -> "MPV"
+        useLibass && PlayerSubtitleUtils.mimeTypeFromUrl(selectedUrl) == MimeTypes.TEXT_SSA -> "ExoPlayer+libass"
+        else -> "ExoPlayer"
+    }
+
+    _uiState.update {
+        it.copy(
+            showSubtitleTimingDialog = false,
+            showControls = false,
+            subtitleAutoSyncError = null,
+            subtitleAutoSyncStatus = label,
+            subtitleManualSyncActiveLabel = label,
+        )
+    }
+
+    scope.launch {
+        val rawBody = session.originalRawBody ?: runCatching {
+            downloadSubtitleBody(selectedUrl, selectedSubtitle.lang, selectedSubtitle.headers)
+        }.getOrNull()?.also { session.originalRawBody = it }
+
+        if (currentStreamUrl != sourceUrlAtStart || _uiState.value.selectedAddonSubtitle?.url != selectedUrl) {
+            return@launch
+        }
+
+        val applied = when {
+            isUsingMpvEngine() -> {
+                if (rawBody.isNullOrBlank()) return@launch
+                val retimed = withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
+                    AutoSyncSubtitleTextRetimer.retime(
+                        body = SubtitleMojibakeSanitizer.sanitize(rawBody).toString(),
+                        model = model,
+                    )
+                } ?: return@launch
+                val file = withContext(Dispatchers.IO) {
+                    val cacheDir = File(context.cacheDir, "subtitles").also { it.mkdirs() }
+                    val prefix = "mpv_manual_${Integer.toHexString(selectedSubtitle.id.hashCode())}_"
+                    val ext = when {
+                        retimed.trimStart().startsWith("WEBVTT") -> "vtt"
+                        retimed.contains("[Events]", ignoreCase = true) -> "ass"
+                        else -> "srt"
+                    }
+                    val target = File(cacheDir, "$prefix${Integer.toHexString(retimed.hashCode())}.$ext")
+                    cacheDir.listFiles { f -> f.name.startsWith(prefix) && f != target }?.forEach { it.delete() }
+                    target.writeText(retimed, Charsets.UTF_8)
+                    target.absolutePath
+                }
+                val wasPlaying = isPlaybackCurrentlyPlaying()
+                val ok = mpvView?.addAndSelectExternalSubtitle(
+                    url = file,
+                    title = buildAddonSubtitleTrackId(selectedSubtitle),
+                    language = PlayerSubtitleUtils.normalizeLanguageCode(selectedSubtitle.lang),
+                ) == true
+                if (ok) {
+                    keepMpvPlayingIfNeeded(wasPlaying)
+                    updateMpvAvailableTracks()
+                }
+                ok
+            }
+            useLibass && PlayerSubtitleUtils.mimeTypeFromUrl(selectedUrl) == MimeTypes.TEXT_SSA -> {
+                val assHandler = _exoPlayer?.getAssHandlerCompat() ?: return@launch
+                if (rawBody.isNullOrBlank()) return@launch
+                val retimed = withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
+                    AutoSyncSubtitleTextRetimer.retimeAss(
+                        body = SubtitleMojibakeSanitizer.sanitize(rawBody).toString(),
+                        model = model,
+                    )
+                } ?: return@launch
+                AutoSyncLibassSubtitles.apply(
+                    assHandler = assHandler,
+                    trackId = buildAddonSubtitleTrackId(selectedSubtitle),
+                    retimedText = retimed,
+                )
+                true
+            }
+            activeSidecarSubtitleKey == selectedUrl -> {
+                val baseCues = session.originalSidecarCues ?: run {
+                    if (!rawBody.isNullOrBlank()) {
+                        withContext(Dispatchers.Default) {
+                            parseSidecarTimedCuesRobust(SubtitleMojibakeSanitizer.sanitize(rawBody).toString(), selectedUrl).cues
+                        }.also { session.originalSidecarCues = it }
+                    } else {
+                        sidecarTimedCues.also { session.originalSidecarCues = it }
+                    }
+                }
+                if (baseCues.isEmpty()) return@launch
+                val retimed = AudioSyncFallback.retime(baseCues, model)
+                commitPreparedSidecarSubtitle(
+                    expectedCurrentUrl = selectedUrl,
+                    newUrl = selectedUrl,
+                    cues = retimed,
+                    expectedGeneration = currentSidecarGenerationFor(selectedUrl),
+                )
+            }
+            else -> false
+        }
+
+        if (!applied) {
+            _uiState.update { it.copy(subtitleAutoSyncError = "Gagal menerapkan $label") }
+            return@launch
+        }
+        setSubtitleDelayMs(targetMs = 0, showOverlay = false)
+        AutoSyncSyncedSubtitle.mark(selectedUrl)
+        SubtitleSyncStatus.publishUiSnapshot(
+            SubtitleSyncUiSnapshot(
+                subtitleUrl = selectedUrl,
+                engineLabel = engineLabel,
+                phase = SubtitleSyncPhase.ManualSynced(label),
+                detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
+                    engineLabel = engineLabel,
+                    refOutcome = null,
+                    note = label,
+                ),
+            ),
+        )
+    }
 }
 
 internal fun PlayerRuntimeController.reloadSubtitleAutoSyncCues() {
@@ -122,6 +430,9 @@ internal fun PlayerRuntimeController.reloadSubtitleAutoSyncCues() {
 internal fun PlayerRuntimeController.resetSubtitleAutoSyncState(clearLoadedTrack: Boolean = true) {
     subtitleAutoSyncLoadJob?.cancel()
     subtitleAutoSyncLoadJob = null
+    if (clearLoadedTrack) {
+        clearManualTimingSession()
+    }
     _uiState.update {
         it.copy(
             subtitleAutoSyncCues = emptyList(),
@@ -129,7 +440,10 @@ internal fun PlayerRuntimeController.resetSubtitleAutoSyncState(clearLoadedTrack
             subtitleAutoSyncStatus = null,
             subtitleAutoSyncError = null,
             subtitleAutoSyncLoading = false,
-            subtitleAutoSyncLoadedTrackKey = if (clearLoadedTrack) null else it.subtitleAutoSyncLoadedTrackKey
+            subtitleAutoSyncLoadedTrackKey = if (clearLoadedTrack) null else it.subtitleAutoSyncLoadedTrackKey,
+            subtitleManualSyncAnchor1VideoMs = if (clearLoadedTrack) null else it.subtitleManualSyncAnchor1VideoMs,
+            subtitleManualSyncAnchor1CueMs = if (clearLoadedTrack) null else it.subtitleManualSyncAnchor1CueMs,
+            subtitleManualSyncActiveLabel = if (clearLoadedTrack) null else it.subtitleManualSyncActiveLabel
         )
     }
 }

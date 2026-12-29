@@ -2018,6 +2018,8 @@ internal data class AutoSyncResolvedTimeline(
     val timeline: AutoSyncTimelineRetimeResult,
     /** Applied before on this stream: the viewer's own delay since then is kept, not reset. */
     val reused: Boolean = false,
+    /** Optional human-readable reference source label (e.g. "Bridge EN", "Ref PGS", "Ref VobSub"). */
+    val referenceSourceLabel: String? = null,
 )
 
 internal data class ReferenceTrack(

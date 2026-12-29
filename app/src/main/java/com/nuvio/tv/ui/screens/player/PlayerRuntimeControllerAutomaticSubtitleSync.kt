@@ -40,6 +40,7 @@ import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSubtitleCandidate
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSubtitleTextRetimer
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSyncedSubtitle
 import com.nuvio.tv.ui.screens.player.autosync.AutomaticSubtitleSync
+import com.nuvio.tv.ui.screens.player.autosync.CrossAddonReferenceBridge
 import com.nuvio.tv.ui.screens.player.autosync.EmbeddedSubtitleTimelineLoader
 import com.nuvio.tv.ui.screens.player.autosync.applyAutoSyncSidecarTimeline
 import com.nuvio.tv.ui.screens.player.autosync.maxAlignmentShiftMs
@@ -267,6 +268,17 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                 resolved = search(withAlternatives = true)
             }
 
+            if (resolved == null && stillRelevant()) {
+                val bridgeResolved = tryCrossAddonReferenceBridge(
+                    selectedSubtitle = selectedSubtitle,
+                    selectedBodyDeferred = selectedBodyDeferred,
+                    analysisOutcome = analysisOutcome,
+                )
+                if (bridgeResolved != null) {
+                    resolved = bridgeResolved
+                }
+            }
+
             if (resolved == null) {
                 if (!stillRelevant()) return@launch
                 if (activeSidecarSubtitleKey == null &&
@@ -421,15 +433,16 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
             if (!resolved.reused) setSubtitleDelayMs(targetMs = 0, showOverlay = false)
             AutoSyncSyncedSubtitle.mark(chosenSubtitle.url)
             val refOffsetMs = resolved.timeline.alignmentInterceptMs.toLong()
+            val refSource = resolved.referenceSourceLabel
             SubtitleSyncStatus.publishUiSnapshot(
                 SubtitleSyncUiSnapshot(
                     subtitleUrl = chosenSubtitle.url,
                     engineLabel = "ExoPlayer",
-                    phase = SubtitleSyncPhase.SyncedByRef(refOffsetMs),
+                    phase = SubtitleSyncPhase.SyncedByRef(refOffsetMs, sourceLabel = refSource),
                     detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
                         engineLabel = "ExoPlayer",
                         refOutcome = null,
-                        note = "cocok via sub referensi (${SubtitleSyncDiagnosticsFormatter.formatOffsetMs(refOffsetMs)})",
+                        note = "cocok via ${refSource ?: "sub referensi"} (${SubtitleSyncDiagnosticsFormatter.formatOffsetMs(refOffsetMs)})",
                     ),
                 ),
             )
@@ -538,6 +551,17 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
                 resolved = search(withAlternatives = true)
             }
 
+            if (resolved == null && streamUnchanged() && _uiState.value.selectedAddonSubtitle?.url == selectedUrl) {
+                val bridgeResolved = tryCrossAddonReferenceBridge(
+                    selectedSubtitle = selectedSubtitle,
+                    selectedBodyDeferred = null,
+                    analysisOutcome = analysisOutcome,
+                )
+                if (bridgeResolved != null) {
+                    resolved = bridgeResolved
+                }
+            }
+
             // The plain selection loads the original file; let it land so it cannot replace
             // the synced copy afterwards.
             mpvAddonSubtitleSelectionJob?.join()
@@ -621,15 +645,16 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             if (!resolved.reused) setSubtitleDelayMs(targetMs = 0, showOverlay = false)
             AutoSyncSyncedSubtitle.mark(chosenSubtitle.url)
             val mpvRefOffsetMs = resolved.timeline.alignmentInterceptMs.toLong()
+            val mpvRefSource = resolved.referenceSourceLabel
             SubtitleSyncStatus.publishUiSnapshot(
                 SubtitleSyncUiSnapshot(
                     subtitleUrl = chosenSubtitle.url,
                     engineLabel = "MPV",
-                    phase = SubtitleSyncPhase.SyncedByRef(mpvRefOffsetMs),
+                    phase = SubtitleSyncPhase.SyncedByRef(mpvRefOffsetMs, sourceLabel = mpvRefSource),
                     detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
                         engineLabel = "MPV",
                         refOutcome = null,
-                        note = "cocok via sub referensi (${SubtitleSyncDiagnosticsFormatter.formatOffsetMs(mpvRefOffsetMs)})",
+                        note = "cocok via ${mpvRefSource ?: "sub referensi"} (${SubtitleSyncDiagnosticsFormatter.formatOffsetMs(mpvRefOffsetMs)})",
                     ),
                 ),
             )
@@ -790,6 +815,17 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                 resolved = search(ass = false)
             }
 
+            if (resolved == null && stillRelevant()) {
+                val bridgeResolved = tryCrossAddonReferenceBridge(
+                    selectedSubtitle = selectedSubtitle,
+                    selectedBodyDeferred = selectedBodyDeferred,
+                    analysisOutcome = analysisOutcome,
+                )
+                if (bridgeResolved != null) {
+                    resolved = bridgeResolved
+                }
+            }
+
             if (!streamUnchanged()) return@launch
             val activeSubtitleUrl = _uiState.value.selectedAddonSubtitle?.url
             if (resolved == null) {
@@ -930,15 +966,16 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             AutoSyncSyncedSubtitle.mark(chosenSubtitle.url)
             val libassOffsetMs = resolved.timeline.alignmentInterceptMs.toLong()
             val libassEngine = if (chosenSubtitle.isAss()) "ExoPlayer+libass" else "ExoPlayer"
+            val libassRefSource = resolved.referenceSourceLabel
             SubtitleSyncStatus.publishUiSnapshot(
                 SubtitleSyncUiSnapshot(
                     subtitleUrl = chosenSubtitle.url,
                     engineLabel = libassEngine,
-                    phase = SubtitleSyncPhase.SyncedByRef(libassOffsetMs),
+                    phase = SubtitleSyncPhase.SyncedByRef(libassOffsetMs, sourceLabel = libassRefSource),
                     detailLine = SubtitleSyncDiagnosticsFormatter.buildStaticDetailLine(
                         engineLabel = libassEngine,
                         refOutcome = null,
-                        note = "cocok via sub referensi (${SubtitleSyncDiagnosticsFormatter.formatOffsetMs(libassOffsetMs)})",
+                        note = "cocok via ${libassRefSource ?: "sub referensi"} (${SubtitleSyncDiagnosticsFormatter.formatOffsetMs(libassOffsetMs)})",
                     ),
                 ),
             )
@@ -972,6 +1009,51 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             }
         }
     }
+}
+
+private suspend fun PlayerRuntimeController.tryCrossAddonReferenceBridge(
+    selectedSubtitle: Subtitle,
+    selectedBodyDeferred: CompletableDeferred<String?>?,
+    analysisOutcome: AutoSyncAnalysisOutcome?,
+): AutoSyncResolvedTimeline? {
+    if (analysisOutcome != AutoSyncAnalysisOutcome.NO_SUBTITLE_TRACKS &&
+        analysisOutcome != AutoSyncAnalysisOutcome.NO_USABLE_REFERENCE
+    ) {
+        return null
+    }
+    if (!AutoSyncPreferences.enabled.value) return null
+    val selectedBody = selectedBodyDeferred?.await()
+        ?: runCatching {
+            downloadSubtitleBody(selectedSubtitle.url, selectedSubtitle.lang, selectedSubtitle.headers)
+        }.getOrNull()
+        ?: return null
+    val durationMs = _exoPlayer?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+    val streamHint = listOfNotNull(
+        currentFilename,
+        _uiState.value.currentStreamName,
+        currentStreamDescription,
+        currentStreamUrl,
+    ).filter { it.isNotBlank() }.joinToString(" ")
+    val bridge = CrossAddonReferenceBridge.tryResolve(
+        targetSubtitle = selectedSubtitle,
+        targetBody = selectedBody,
+        allAddonSubtitles = _uiState.value.addonSubtitles,
+        streamHint = streamHint,
+        videoDurationMs = durationMs,
+        streamVideoHash = currentVideoHash,
+    ) ?: return null
+    val langTag = bridge.referenceLanguage.uppercase(java.util.Locale.ROOT)
+    Log.d(
+        PlayerRuntimeController.TAG,
+        "AUTO_SYNC_V2 cross-addon bridge succeeded refLang=$langTag refId=${bridge.referenceSubtitle.id}",
+    )
+    return AutoSyncResolvedTimeline(
+        subtitleUrl = selectedSubtitle.url,
+        subtitleHeaders = selectedSubtitle.headers.orEmpty(),
+        subtitleBody = selectedBody,
+        timeline = bridge.timeline,
+        referenceSourceLabel = "Bridge $langTag",
+    )
 }
 
 private fun PlayerRuntimeController.createAndArmAudioSyncFallback(

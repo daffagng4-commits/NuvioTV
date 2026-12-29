@@ -64,7 +64,16 @@ internal fun AutoSyncedChip(subtitleUrl: String, selected: Boolean) {
             isFailure = false
         }
         is SubtitleSyncPhase.SyncedByRef -> {
-            label = stringResource(R.string.autosync_label_synced)
+            label = if (!phase.sourceLabel.isNullOrBlank()) {
+                stringResource(R.string.autosync_label_synced_source, phase.sourceLabel)
+            } else {
+                stringResource(R.string.autosync_label_synced)
+            }
+            isWarning = false
+            isFailure = false
+        }
+        is SubtitleSyncPhase.ManualSynced -> {
+            label = phase.label
             isWarning = false
             isFailure = false
         }

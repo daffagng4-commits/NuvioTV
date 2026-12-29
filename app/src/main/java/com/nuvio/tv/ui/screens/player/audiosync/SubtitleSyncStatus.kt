@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal sealed interface SubtitleSyncPhase {
     data object CheckingRef : SubtitleSyncPhase
-    data class SyncedByRef(val offsetMs: Long?) : SubtitleSyncPhase
+    data class SyncedByRef(val offsetMs: Long?, val sourceLabel: String? = null) : SubtitleSyncPhase
+    data class ManualSynced(val label: String) : SubtitleSyncPhase
     data object AudioListening : SubtitleSyncPhase
     data class AudioEstimated(val offsetMs: Long) : SubtitleSyncPhase
     data class AudioSynced(val offsetMs: Long, val rateCorrected: Boolean) : SubtitleSyncPhase

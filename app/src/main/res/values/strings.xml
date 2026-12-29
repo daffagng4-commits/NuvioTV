@@ -3445,4 +3445,5 @@
     <string name="local_backup_btn_apply">Apply</string>
     <string name="local_backup_btn_cancel">Cancel</string>
     <string name="local_backup_btn_close">Close</string>
+    <string name="autosync_label_synced_source">Synced (%1$s)</string>
 </resources>

@@ -2452,5 +2452,6 @@
     <string name="local_backup_btn_apply">Terapkan</string>
     <string name="local_backup_btn_cancel">Batal</string>
     <string name="local_backup_btn_close">Tutup</string>
+    <string name="autosync_label_synced_source">Tersinkron (%1$s)</string>
 
 </resources>

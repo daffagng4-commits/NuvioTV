@@ -2137,13 +2137,23 @@ fun PlayerScreen(
                 selectedAddonSubtitle = uiState.selectedAddonSubtitle,
                 cues = uiState.subtitleAutoSyncCues,
                 capturedVideoMs = uiState.subtitleAutoSyncCapturedVideoMs,
+                anchor1VideoMs = uiState.subtitleManualSyncAnchor1VideoMs,
                 statusMessage = uiState.subtitleAutoSyncStatus,
                 errorMessage = uiState.subtitleAutoSyncError,
                 isLoadingCues = uiState.subtitleAutoSyncLoading,
                 onCaptureNow = { viewModel.onEvent(PlayerEvent.OnCaptureSubtitleAutoSyncTime) },
                 onCueSelected = { cue ->
                     viewModel.onEvent(PlayerEvent.OnApplySubtitleAutoSyncCue(cue.startTimeMs))
-                }
+                },
+                onApplyTwoPointCue = { cue ->
+                    viewModel.onEvent(PlayerEvent.OnApplySubtitleTwoPointCue(cue.startTimeMs))
+                },
+                onApplyFpsPreset = { preset ->
+                    viewModel.onEvent(PlayerEvent.OnApplySubtitleFpsPreset(preset))
+                },
+                onResetTiming = {
+                    viewModel.onEvent(PlayerEvent.OnResetSubtitleManualSync)
+                },
             )
         }
 
@@ -3778,11 +3788,15 @@ private fun SubtitleTimingDialogHost(
     selectedAddonSubtitle: Subtitle?,
     cues: List<SubtitleSyncCue>,
     capturedVideoMs: Long?,
+    anchor1VideoMs: Long?,
     statusMessage: String?,
     errorMessage: String?,
     isLoadingCues: Boolean,
     onCaptureNow: () -> Unit,
-    onCueSelected: (SubtitleSyncCue) -> Unit
+    onCueSelected: (SubtitleSyncCue) -> Unit,
+    onApplyTwoPointCue: (SubtitleSyncCue) -> Unit,
+    onApplyFpsPreset: (FpsConversionPreset) -> Unit,
+    onResetTiming: () -> Unit,
 ) {
     val playbackTimeline by viewModel.playbackTimeline.collectAsState()
 
@@ -3793,11 +3807,15 @@ private fun SubtitleTimingDialogHost(
         selectedAddonSubtitle = selectedAddonSubtitle,
         cues = cues,
         capturedVideoMs = capturedVideoMs,
+        anchor1VideoMs = anchor1VideoMs,
         statusMessage = statusMessage,
         errorMessage = errorMessage,
         isLoadingCues = isLoadingCues,
         onCaptureNow = onCaptureNow,
-        onCueSelected = onCueSelected
+        onCueSelected = onCueSelected,
+        onApplyTwoPointCue = onApplyTwoPointCue,
+        onApplyFpsPreset = onApplyFpsPreset,
+        onResetTiming = onResetTiming,
     )
 }
 

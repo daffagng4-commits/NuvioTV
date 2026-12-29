@@ -40,6 +40,44 @@ internal object AutoSyncSubtitleTextRetimer {
     }
 
     /**
+     * Retimes SRT, WebVTT, or ASS/SSA subtitle text using a [SubtitleSyncModel] (used by manual
+     * FPS presets, 2-point calibration, and Audio Sync fallback on libass/MPV).
+     */
+    fun retime(body: String, model: SubtitleSyncModel): String? {
+        val text = body
+            .replace("\uFEFF", "")
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+        if (ttmlRegex.containsMatchIn(text.take(512))) return null
+        if (assEventsHeaderRegex.containsMatchIn(text)) {
+            return retimeAss(text, model)
+        }
+        val lines = text.split('\n').toMutableList()
+        var matched = 0
+        lines.forEachIndexed { index, line ->
+            val match = timingLineRegex.matchEntire(line) ?: return@forEachIndexed
+            val start = parseTimestamp(match.groupValues[2]) ?: return@forEachIndexed
+            val end = parseTimestamp(match.groupValues[4]) ?: return@forEachIndexed
+            val mappedStartUs = model.mediaTimeUs(start.ms * 1_000L) ?: return@forEachIndexed
+            val originalDurationMs = (end.ms - start.ms).coerceAtLeast(1L)
+            val mappedStartMs = mappedStartUs / 1_000L
+            val scale = model.segmentAt(mappedStartMs).scale
+            val mappedEndMs = mappedStartMs + (originalDurationMs * scale).roundToLong()
+            if (mappedEndMs <= 0L) return@forEachIndexed
+            val clampedStartMs = mappedStartMs.coerceAtLeast(0L)
+            val clampedEndMs = mappedEndMs.coerceAtLeast(clampedStartMs + 1L)
+            val groups = match.groupValues
+            lines[index] = groups[1] +
+                formatLike(clampedStartMs, start) +
+                groups[3] +
+                formatLike(clampedEndMs, end) +
+                groups[5]
+            matched++
+        }
+        return if (matched == 0) null else lines.joinToString("\n")
+    }
+
+    /**
      * Retimes an ASS/SSA subtitle text using an Audio Sync [SubtitleSyncModel] while keeping
      * `[Script Info]`, `[V4+ Styles]`, fonts, positioning, and effects untouched.
      * Dialogue lines belonging to scenes cut in this release or shifted completely before 0:00

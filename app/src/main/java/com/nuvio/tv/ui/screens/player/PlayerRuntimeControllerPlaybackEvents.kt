@@ -1802,6 +1802,15 @@ fun PlayerRuntimeController.onEvent(
         is PlayerEvent.OnApplySubtitleAutoSyncCue -> {
             applySubtitleAutoSyncCue(event.cueStartTimeMs)
         }
+        is PlayerEvent.OnApplySubtitleTwoPointCue -> {
+            applySubtitleTwoPointCue(event.cueStartTimeMs)
+        }
+        is PlayerEvent.OnApplySubtitleFpsPreset -> {
+            applySubtitleFpsPreset(event.preset)
+        }
+        PlayerEvent.OnResetSubtitleManualSync -> {
+            resetSubtitleManualSync()
+        }
         PlayerEvent.OnReloadSubtitleAutoSyncCues -> {
             reloadSubtitleAutoSyncCues()
         }

@@ -74,8 +74,12 @@ internal fun SubtitleTimingDialog(
     statusMessage: String?,
     errorMessage: String?,
     isLoadingCues: Boolean,
+    anchor1VideoMs: Long? = null,
     onCaptureNow: () -> Unit,
-    onCueSelected: (SubtitleSyncCue) -> Unit
+    onCueSelected: (SubtitleSyncCue) -> Unit,
+    onApplyTwoPointCue: (SubtitleSyncCue) -> Unit = onCueSelected,
+    onApplyFpsPreset: (FpsConversionPreset) -> Unit = {},
+    onResetTiming: () -> Unit = {},
 ) {
     val syncButtonFocusRequester = remember { FocusRequester() }
     val rawAnchorMs = capturedVideoMs ?: currentPositionMs
@@ -124,10 +128,14 @@ internal fun SubtitleTimingDialog(
         when (stage) {
             SyncStage.WAIT_FOR_SYNC -> {
                 SyncPromptPanel(
+                    selectedAddonSubtitle = selectedAddonSubtitle,
+                    anchor1VideoMs = anchor1VideoMs,
                     onCaptureNow = {
                         stage = SyncStage.PICK_LINE
                         onCaptureNow()
                     },
+                    onApplyFpsPreset = onApplyFpsPreset,
+                    onResetTiming = onResetTiming,
                     focusRequester = syncButtonFocusRequester
                 )
             }
@@ -138,10 +146,12 @@ internal fun SubtitleTimingDialog(
                     selectedAddonSubtitle = selectedAddonSubtitle,
                     cues = visibleCues,
                     capturedVideoMs = capturedVideoMs,
+                    anchor1VideoMs = anchor1VideoMs,
                     statusMessage = statusMessage,
                     errorMessage = errorMessage,
                     isLoadingCues = isLoadingCues,
-                    onCueSelected = onCueSelected
+                    onCueSelected = onCueSelected,
+                    onApplyTwoPointCue = onApplyTwoPointCue,
                 )
             }
         }
@@ -150,19 +160,31 @@ internal fun SubtitleTimingDialog(
 
 @Composable
 private fun SyncPromptPanel(
+    selectedAddonSubtitle: Subtitle?,
+    anchor1VideoMs: Long?,
     onCaptureNow: () -> Unit,
+    onApplyFpsPreset: (FpsConversionPreset) -> Unit,
+    onResetTiming: () -> Unit,
     focusRequester: FocusRequester
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
             text = stringResource(R.string.subtitle_timing_press_sync),
             style = MaterialTheme.typography.headlineSmall,
             color = Color.White
         )
+
+        if (anchor1VideoMs != null) {
+            Text(
+                text = "Titik 1: ${formatAutoSyncTimestamp(anchor1VideoMs)} — buka lagi >= 1 menit dari posisi ini untuk Fix Drift 2-Titik",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9BE2AF)
+            )
+        }
 
         Card(
             onClick = onCaptureNow,
@@ -181,6 +203,46 @@ private fun SyncPromptPanel(
                 modifier = Modifier.padding(horizontal = 28.dp, vertical = NuvioTheme.spacing.md)
             )
         }
+
+        if (selectedAddonSubtitle != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FpsConversionPreset.entries.forEach { preset ->
+                    Card(
+                        onClick = { onApplyFpsPreset(preset) },
+                        colors = CardDefaults.colors(
+                            containerColor = Color.White.copy(alpha = 0.10f),
+                            focusedContainerColor = Color.White.copy(alpha = 0.26f)
+                        ),
+                        shape = CardDefaults.shape(RoundedCornerShape(10.dp))
+                    ) {
+                        Text(
+                            text = preset.shortLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                Card(
+                    onClick = onResetTiming,
+                    colors = CardDefaults.colors(
+                        containerColor = Color.White.copy(alpha = 0.10f),
+                        focusedContainerColor = Color(0xFFE53935).copy(alpha = 0.55f)
+                    ),
+                    shape = CardDefaults.shape(RoundedCornerShape(10.dp))
+                ) {
+                    Text(
+                        text = "Reset Timing",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -190,11 +252,17 @@ private fun CueSelectionPanel(
     selectedAddonSubtitle: Subtitle?,
     cues: List<SubtitleSyncCue>,
     capturedVideoMs: Long?,
+    anchor1VideoMs: Long?,
     statusMessage: String?,
     errorMessage: String?,
     isLoadingCues: Boolean,
-    onCueSelected: (SubtitleSyncCue) -> Unit
+    onCueSelected: (SubtitleSyncCue) -> Unit,
+    onApplyTwoPointCue: (SubtitleSyncCue) -> Unit,
 ) {
+    val canUseTwoPoint = anchor1VideoMs != null &&
+        capturedVideoMs != null &&
+        abs(capturedVideoMs - anchor1VideoMs) >= SubtitleManualSyncMath.TWO_POINT_MIN_SEPARATION_MS
+    var useTwoPointMode by remember(canUseTwoPoint) { mutableStateOf(canUseTwoPoint) }
     val nearestCueIndex = remember(cues, anchorMs) {
         cues.indices.minByOrNull { index -> abs(cues[index].startTimeMs - anchorMs) } ?: 0
     }
@@ -238,6 +306,44 @@ private fun CueSelectionPanel(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.68f)
                 )
+            }
+        }
+
+        if (canUseTwoPoint && anchor1VideoMs != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Card(
+                    onClick = { useTwoPointMode = true },
+                    colors = CardDefaults.colors(
+                        containerColor = if (useTwoPointMode) MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f),
+                        focusedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
+                    ),
+                    shape = CardDefaults.shape(RoundedCornerShape(8.dp))
+                ) {
+                    Text(
+                        text = "Kalibrasi 2-Titik (Titik 1: ${formatAutoSyncTimestamp(anchor1VideoMs)})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+                Card(
+                    onClick = { useTwoPointMode = false },
+                    colors = CardDefaults.colors(
+                        containerColor = if (!useTwoPointMode) MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f),
+                        focusedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
+                    ),
+                    shape = CardDefaults.shape(RoundedCornerShape(8.dp))
+                ) {
+                    Text(
+                        text = "Geser 1-Titik",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
 
@@ -316,7 +422,13 @@ private fun CueSelectionPanel(
                     cue = cue,
                     rowHeight = CUE_ROW_HEIGHT,
                     focusRequester = if (index == nearestCueIndex) nearestCueFocusRequester else null,
-                    onClick = { onCueSelected(cue) }
+                    onClick = {
+                        if (canUseTwoPoint && useTwoPointMode) {
+                            onApplyTwoPointCue(cue)
+                        } else {
+                            onCueSelected(cue)
+                        }
+                    }
                 )
             }
         }

@@ -235,6 +235,11 @@ private fun releaseMatchScore(subtitle: Subtitle, streamInfo: StreamReleaseToken
     return score
 }
 
+internal fun computeReleaseMatchScore(subtitle: Subtitle, streamHint: String?): Int {
+    val streamInfo = streamHint?.takeIf { it.isNotBlank() }?.let(::extractStreamReleaseTokens)
+    return releaseMatchScore(subtitle, streamInfo)
+}
+
 /**
  * Ranks addon subtitles primarily by retimable format tier ([prioritizeRetimableSubtitles]),
  * then stably by release match score against [streamHint] (source family, resolution,
