@@ -27,16 +27,25 @@ class VocalBandFilterTest {
     }
 
     @Test
-    fun attenuatesSubBassAndHighFreqWhilePassingVocalBand() {
+    fun defaultSubBassHighPassAttenuatesRumbleAndPreservesVoiceFundamental() {
         val filter = VocalBandFilter.createDefault()
         val inputRms = 1.0 / sqrt(2.0)
 
         val bassGain = measureSteadyRms(filter, freqHz = 40.0) / inputRms
+        val fundamentalGain = measureSteadyRms(filter, freqHz = 180.0) / inputRms
         val vocalGain = measureSteadyRms(filter, freqHz = 1_000.0) / inputRms
-        val hissGain = measureSteadyRms(filter, freqHz = 7_000.0) / inputRms
 
-        assertTrue("40 Hz bass should be strongly attenuated, got gain=$bassGain", bassGain < 0.20)
-        assertTrue("1 kHz vocal band should stay near unity, got gain=$vocalGain", vocalGain in 0.85..1.05)
+        assertTrue("40 Hz sub-bass should be strongly attenuated, got gain=$bassGain", bassGain < 0.22)
+        assertTrue("180 Hz male voice fundamental should be preserved, got gain=$fundamentalGain", fundamentalGain > 0.90)
+        assertTrue("1 kHz vocal band should stay near unity, got gain=$vocalGain", vocalGain in 0.95..1.05)
+    }
+
+    @Test
+    fun optionalBandPassAttenuatesHighFreqHiss() {
+        val filter = VocalBandFilter(highPassHz = 180.0, lowPassHz = 3_800.0)
+        val inputRms = 1.0 / sqrt(2.0)
+
+        val hissGain = measureSteadyRms(filter, freqHz = 7_000.0) / inputRms
         assertTrue("7 kHz hiss should be attenuated, got gain=$hissGain", hissGain < 0.45)
     }
 

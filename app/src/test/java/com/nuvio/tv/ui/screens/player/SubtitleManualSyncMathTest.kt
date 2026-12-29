@@ -30,10 +30,13 @@ class SubtitleManualSyncMathTest {
 
     @Test
     fun twoPointCalibrationComputesExactScaleAndOffset() {
-        val anchor1 = ManualSyncAnchor(videoMs = 60_000L, cueMs = 58_000L)
-        // Drift consistent with ~1.0427x (25 -> 23.976) over 10 minutes
         val scaleTruth = 1.04
         val offsetTruth = 2_000.0
+        val cue1 = 58_000L
+        val anchor1 = ManualSyncAnchor(
+            videoMs = (cue1 * scaleTruth + offsetTruth).toLong(),
+            cueMs = cue1,
+        )
         val cue2 = 658_000L
         val video2 = (cue2 * scaleTruth + offsetTruth).toLong()
         val anchor2 = ManualSyncAnchor(videoMs = video2, cueMs = cue2)

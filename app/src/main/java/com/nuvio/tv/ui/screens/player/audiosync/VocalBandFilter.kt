@@ -115,8 +115,8 @@ internal class VocalBandFilter(
     }
 
     companion object {
-        const val DEFAULT_HIGH_PASS_HZ = 180.0
-        const val DEFAULT_LOW_PASS_HZ = 3800.0
+        const val DEFAULT_HIGH_PASS_HZ = 100.0
+        val DEFAULT_LOW_PASS_HZ: Double? = null
 
         fun createDefault(): VocalBandFilter = VocalBandFilter()
     }
