@@ -309,27 +309,27 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                                 (currentSidecarGenerationFor(selectedUrl) == null || sidecarTimedCues.isEmpty())
                             )
                         if (stillRelevant() && audioSyncExhausted) {
-                            audioSyncFallback.disarm()
-                            pendingSecondaryFallback = trySecondaryLanguageFallback(
+                            trySecondaryLanguageFallback(
                                 sourceUrlAtStart = sourceUrlAtStart,
                                 expectedCurrentSubtitleUrl = selectedUrl,
                                 primaryLang = selectedSubtitle.lang,
                                 candidateScope = candidateScope,
+                                onDisarmAudioSync = { audioSyncFallback.disarm() },
+                                onAddonFallback = { pendingSecondaryFallback = it },
                             )
                         }
                     }
                     return@launch
                 }
                 audioSyncFallback?.disarm()
-                val fallbackAddon = trySecondaryLanguageFallback(
+                val handled = trySecondaryLanguageFallback(
                     sourceUrlAtStart = sourceUrlAtStart,
                     expectedCurrentSubtitleUrl = selectedUrl,
                     primaryLang = selectedSubtitle.lang,
                     candidateScope = candidateScope,
+                    onAddonFallback = { pendingSecondaryFallback = it },
                 )
-                if (fallbackAddon != null) {
-                    pendingSecondaryFallback = fallbackAddon
-                } else if (stillRelevant()) {
+                if (!handled && stillRelevant()) {
                     context.buildAutoSyncFailureToast(analysisOutcome)?.let(::showAutoSyncToast)
                 }
                 return@launch
@@ -509,15 +509,14 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             if (resolved == null) {
                 Log.d(PlayerRuntimeController.TAG, "AUTO_SYNC_V2 mpv no match outcome=$analysisOutcome")
                 if (activeSubtitleUrl == selectedUrl) {
-                    val fallbackAddon = trySecondaryLanguageFallback(
+                    val handled = trySecondaryLanguageFallback(
                         sourceUrlAtStart = sourceUrlAtStart,
                         expectedCurrentSubtitleUrl = selectedUrl,
                         primaryLang = selectedSubtitle.lang,
                         candidateScope = candidateScope,
+                        onAddonFallback = { pendingSecondaryFallback = it },
                     )
-                    if (fallbackAddon != null) {
-                        pendingSecondaryFallback = fallbackAddon
-                    } else if (_uiState.value.selectedAddonSubtitle?.url == selectedUrl) {
+                    if (!handled && _uiState.value.selectedAddonSubtitle?.url == selectedUrl) {
                         context.buildAutoSyncFailureToast(analysisOutcome)?.let(::showAutoSyncToast)
                     }
                 }
@@ -690,15 +689,14 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             if (resolved == null) {
                 Log.d(PlayerRuntimeController.TAG, "AUTO_SYNC_V2 libass no match outcome=$analysisOutcome")
                 if (activeSubtitleUrl == selectedUrl) {
-                    val fallbackAddon = trySecondaryLanguageFallback(
+                    val handled = trySecondaryLanguageFallback(
                         sourceUrlAtStart = sourceUrlAtStart,
                         expectedCurrentSubtitleUrl = selectedUrl,
                         primaryLang = selectedSubtitle.lang,
                         candidateScope = candidateScope,
+                        onAddonFallback = { pendingSecondaryFallback = it },
                     )
-                    if (fallbackAddon != null) {
-                        pendingSecondaryFallback = fallbackAddon
-                    } else if (_uiState.value.selectedAddonSubtitle?.url == selectedUrl) {
+                    if (!handled && _uiState.value.selectedAddonSubtitle?.url == selectedUrl) {
                         context.buildAutoSyncFailureToast(analysisOutcome)?.let(::showAutoSyncToast)
                     }
                 }
@@ -778,9 +776,11 @@ private fun PlayerRuntimeController.trySecondaryLanguageFallback(
     expectedCurrentSubtitleUrl: String,
     primaryLang: String,
     candidateScope: AutoSyncCandidateScope,
-): Subtitle? {
-    if (currentStreamUrl != sourceUrlAtStart) return null
-    if (_uiState.value.selectedAddonSubtitle?.url != expectedCurrentSubtitleUrl) return null
+    onDisarmAudioSync: (() -> Unit)? = null,
+    onAddonFallback: (Subtitle) -> Unit,
+): Boolean {
+    if (currentStreamUrl != sourceUrlAtStart) return false
+    if (_uiState.value.selectedAddonSubtitle?.url != expectedCurrentSubtitleUrl) return false
 
     val state = _uiState.value
     val action = decideSecondaryFallback(
@@ -799,24 +799,27 @@ private fun PlayerRuntimeController.trySecondaryLanguageFallback(
     )
 
     return when (action) {
-        SecondaryFallbackAction.None -> null
+        SecondaryFallbackAction.None -> false
         is SecondaryFallbackAction.SelectEmbeddedTrack -> {
             SecondaryFallbackTracker.markAttempted(this, sourceUrlAtStart)
+            onDisarmAudioSync?.invoke()
             Log.d(
                 PlayerRuntimeController.TAG,
                 "AUTO_SYNC_V2 secondary fallback: selecting embedded track index=${action.trackIndex}",
             )
             selectSubtitleTrack(action.trackIndex)
-            null
+            true
         }
         is SecondaryFallbackAction.RunAddonSubtitle -> {
             SecondaryFallbackTracker.markAttempted(this, sourceUrlAtStart)
+            onDisarmAudioSync?.invoke()
             Log.d(
                 PlayerRuntimeController.TAG,
                 "AUTO_SYNC_V2 secondary fallback: queued addon subtitle " +
                     "lang=${action.subtitle.lang} id=${action.subtitle.id}",
             )
-            action.subtitle
+            onAddonFallback(action.subtitle)
+            true
         }
     }
 }
