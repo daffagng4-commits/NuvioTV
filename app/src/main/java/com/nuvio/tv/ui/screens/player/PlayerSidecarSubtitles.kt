@@ -280,6 +280,14 @@ internal fun PlayerRuntimeController.commitPreparedSidecarSubtitle(
     val committedGeneration = activeSidecarGeneration
     sidecarTimedCues = cues
     lastSidecarCueSignature = null
+    val resolvedNewLang = _uiState.value.selectedAddonSubtitle?.takeIf { it.url == newUrl }?.lang
+        ?: _uiState.value.addonSubtitles.firstOrNull { it.url == newUrl }?.lang
+    onPreparedSidecarSubtitleCommittedForTranslation(
+        expectedCurrentUrl = expectedCurrentUrl,
+        newUrl = newUrl,
+        newLang = resolvedNewLang,
+        timedCues = cues,
+    )
     postToSubtitleView { view ->
         view.setTag(R.id.player_view_sidecar_generation_tag, newUrl)
     }
@@ -301,6 +309,10 @@ internal fun PlayerRuntimeController.commitPreparedSidecarSubtitle(
 }
 
 internal fun PlayerRuntimeController.renderSidecarCuesAtCurrentPosition() {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+        mainHandler.post { renderSidecarCuesAtCurrentPosition() }
+        return
+    }
     val cues = sidecarTimedCues
     if (cues.isEmpty() || activeSidecarSubtitleKey == null) return
     val player = _exoPlayer ?: return

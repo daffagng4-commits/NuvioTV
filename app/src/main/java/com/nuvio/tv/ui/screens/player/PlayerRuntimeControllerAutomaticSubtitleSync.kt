@@ -12,6 +12,7 @@ import androidx.media3.extractor.ExtractorsFactory
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback
+import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFailureFallbackAction
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallbackRegistry
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncPlatform
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncSettings
@@ -27,6 +28,7 @@ import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncDiagnosticsFormatter
 import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncPhase
 import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncStatus
 import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncUiSnapshot
+import com.nuvio.tv.ui.screens.player.audiosync.decideAudioSyncFailureFallback
 import com.nuvio.tv.ui.screens.player.audiosync.decideSecondaryFallback
 import com.nuvio.tv.ui.screens.player.audiosync.prioritizeRetimableSubtitles
 import com.nuvio.tv.ui.screens.player.audiosync.shouldTakeOverWithAudio
@@ -313,32 +315,65 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                         subtitleUrl = selectedUrl,
                         kind = AutoSyncToastKind.AUDIO_TAKEOVER,
                     )
-                    if (
-                        candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH &&
-                        !SecondaryFallbackTracker.hasAttempted(this@maybeRunAutomaticSubtitleSync, sourceUrlAtStart)
-                    ) {
-                        val status = SubtitleSyncStatus.status.first { next ->
-                            !stillRelevant() ||
-                                next == AudioSyncStatus.Failed ||
-                                next == null ||
-                                next is AudioSyncStatus.Synced ||
-                                next is AudioSyncStatus.Adjusted
-                        }
+                    if (candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH) {
+                        val (status, snapshot) = kotlinx.coroutines.flow.combine(
+                            SubtitleSyncStatus.status,
+                            SubtitleSyncStatus.uiSnapshot,
+                        ) { nextStatus, nextSnapshot -> nextStatus to nextSnapshot }
+                            .first { (next, nextSnapshot) ->
+                                !stillRelevant() ||
+                                    next == AudioSyncStatus.Failed ||
+                                    next == null ||
+                                    next is AudioSyncStatus.Synced ||
+                                    next is AudioSyncStatus.Adjusted ||
+                                    (nextSnapshot?.subtitleUrl == selectedUrl &&
+                                        nextSnapshot.phase is SubtitleSyncPhase.AudioNoSignal)
+                            }
+                        val audioNoSignal = snapshot?.subtitleUrl == selectedUrl &&
+                            snapshot.phase is SubtitleSyncPhase.AudioNoSignal
                         val audioSyncExhausted = status == AudioSyncStatus.Failed || (
                             status == null &&
                                 AutoSyncPreferences.enabled.value &&
                                 AudioSyncSettings.fallbackEnabled.value &&
                                 (currentSidecarGenerationFor(selectedUrl) == null || sidecarTimedCues.isEmpty())
                             )
-                        if (stillRelevant() && audioSyncExhausted) {
-                            trySecondaryLanguageFallback(
-                                sourceUrlAtStart = sourceUrlAtStart,
-                                expectedCurrentSubtitleUrl = selectedUrl,
-                                primaryLang = selectedSubtitle.lang,
-                                candidateScope = candidateScope,
-                                onDisarmAudioSync = { audioSyncFallback.disarm() },
-                                onAddonFallback = { pendingSecondaryFallback = it },
-                            )
+                        if (stillRelevant()) {
+                            when (
+                                decideAudioSyncFailureFallback(
+                                    isStartupSearch = true,
+                                    audioFailed = audioSyncExhausted,
+                                    audioNoSignal = audioNoSignal,
+                                    hasPrimaryFailoverCallback = onSidecarEmptyOrFailed != null,
+                                    selectedUrlAlreadyFailed = selectedUrl in StartupAddonSubtitleFailoverTracker.failedUrls(
+                                        this@maybeRunAutomaticSubtitleSync,
+                                        sourceUrlAtStart,
+                                    ),
+                                    secondaryAlreadyAttempted = SecondaryFallbackTracker.hasAttempted(
+                                        this@maybeRunAutomaticSubtitleSync,
+                                        sourceUrlAtStart,
+                                    ),
+                                )
+                            ) {
+                                AudioSyncFailureFallbackAction.TRY_NEXT_PRIMARY_ADDON -> {
+                                    Log.i(
+                                        PlayerRuntimeController.TAG,
+                                        "AUTO_SYNC audio failed/no-signal -> trying next primary addon subtitle"
+                                    )
+                                    audioSyncFallback.disarm()
+                                    onSidecarEmptyOrFailed?.invoke()
+                                }
+                                AudioSyncFailureFallbackAction.TRY_SECONDARY_LANGUAGE -> {
+                                    trySecondaryLanguageFallback(
+                                        sourceUrlAtStart = sourceUrlAtStart,
+                                        expectedCurrentSubtitleUrl = selectedUrl,
+                                        primaryLang = selectedSubtitle.lang,
+                                        candidateScope = candidateScope,
+                                        onDisarmAudioSync = { audioSyncFallback.disarm() },
+                                        onAddonFallback = { pendingSecondaryFallback = it },
+                                    )
+                                }
+                                AudioSyncFailureFallbackAction.NONE -> Unit
+                            }
                         }
                     }
                     return@launch
@@ -900,26 +935,59 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                                 subtitleUrl = selectedUrl,
                                 kind = AutoSyncToastKind.AUDIO_TAKEOVER,
                             )
-                            if (
-                                candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH &&
-                                !SecondaryFallbackTracker.hasAttempted(this@runLibassAutomaticSubtitleSync, sourceUrlAtStart)
-                            ) {
-                                val status = SubtitleSyncStatus.status.first { next ->
-                                    !stillRelevant() ||
-                                        next == AudioSyncStatus.Failed ||
-                                        next == null ||
-                                        next is AudioSyncStatus.Synced ||
-                                        next is AudioSyncStatus.Adjusted
-                                }
-                                if (stillRelevant() && status == AudioSyncStatus.Failed) {
-                                    trySecondaryLanguageFallback(
-                                        sourceUrlAtStart = sourceUrlAtStart,
-                                        expectedCurrentSubtitleUrl = selectedUrl,
-                                        primaryLang = selectedSubtitle.lang,
-                                        candidateScope = candidateScope,
-                                        onDisarmAudioSync = { audioSyncFallback.disarm() },
-                                        onAddonFallback = { pendingSecondaryFallback = it },
-                                    )
+                            if (candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH) {
+                                val (status, snapshot) = kotlinx.coroutines.flow.combine(
+                                    SubtitleSyncStatus.status,
+                                    SubtitleSyncStatus.uiSnapshot,
+                                ) { nextStatus, nextSnapshot -> nextStatus to nextSnapshot }
+                                    .first { (next, nextSnapshot) ->
+                                        !stillRelevant() ||
+                                            next == AudioSyncStatus.Failed ||
+                                            next == null ||
+                                            next is AudioSyncStatus.Synced ||
+                                            next is AudioSyncStatus.Adjusted ||
+                                            (nextSnapshot?.subtitleUrl == selectedUrl &&
+                                                nextSnapshot.phase is SubtitleSyncPhase.AudioNoSignal)
+                                    }
+                                val audioNoSignal = snapshot?.subtitleUrl == selectedUrl &&
+                                    snapshot.phase is SubtitleSyncPhase.AudioNoSignal
+                                if (stillRelevant()) {
+                                    when (
+                                        decideAudioSyncFailureFallback(
+                                            isStartupSearch = true,
+                                            audioFailed = status == AudioSyncStatus.Failed,
+                                            audioNoSignal = audioNoSignal,
+                                            hasPrimaryFailoverCallback = onSidecarEmptyOrFailed != null,
+                                            selectedUrlAlreadyFailed = selectedUrl in StartupAddonSubtitleFailoverTracker.failedUrls(
+                                                this@runLibassAutomaticSubtitleSync,
+                                                sourceUrlAtStart,
+                                            ),
+                                            secondaryAlreadyAttempted = SecondaryFallbackTracker.hasAttempted(
+                                                this@runLibassAutomaticSubtitleSync,
+                                                sourceUrlAtStart,
+                                            ),
+                                        )
+                                    ) {
+                                        AudioSyncFailureFallbackAction.TRY_NEXT_PRIMARY_ADDON -> {
+                                            Log.i(
+                                                PlayerRuntimeController.TAG,
+                                                "AUTO_SYNC libass audio failed/no-signal -> trying next primary addon subtitle"
+                                            )
+                                            audioSyncFallback.disarm()
+                                            onSidecarEmptyOrFailed?.invoke()
+                                        }
+                                        AudioSyncFailureFallbackAction.TRY_SECONDARY_LANGUAGE -> {
+                                            trySecondaryLanguageFallback(
+                                                sourceUrlAtStart = sourceUrlAtStart,
+                                                expectedCurrentSubtitleUrl = selectedUrl,
+                                                primaryLang = selectedSubtitle.lang,
+                                                candidateScope = candidateScope,
+                                                onDisarmAudioSync = { audioSyncFallback.disarm() },
+                                                onAddonFallback = { pendingSecondaryFallback = it },
+                                            )
+                                        }
+                                        AudioSyncFailureFallbackAction.NONE -> Unit
+                                    }
                                 }
                             }
                             return@launch

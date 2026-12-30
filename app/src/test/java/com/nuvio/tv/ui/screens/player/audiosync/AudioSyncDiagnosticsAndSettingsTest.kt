@@ -114,6 +114,76 @@ class AudioSyncDiagnosticsAndSettingsTest {
     }
 
     @Test
+    fun `decideAudioSyncFailureFallback prefers next primary addon on Failed or AudioNoSignal`() {
+        assertEquals(
+            AudioSyncFailureFallbackAction.TRY_NEXT_PRIMARY_ADDON,
+            decideAudioSyncFailureFallback(
+                isStartupSearch = true,
+                audioFailed = true,
+                audioNoSignal = false,
+                hasPrimaryFailoverCallback = true,
+                selectedUrlAlreadyFailed = false,
+                secondaryAlreadyAttempted = false,
+            ),
+        )
+        assertEquals(
+            AudioSyncFailureFallbackAction.TRY_NEXT_PRIMARY_ADDON,
+            decideAudioSyncFailureFallback(
+                isStartupSearch = true,
+                audioFailed = false,
+                audioNoSignal = true,
+                hasPrimaryFailoverCallback = true,
+                selectedUrlAlreadyFailed = false,
+                secondaryAlreadyAttempted = false,
+            ),
+        )
+        assertEquals(
+            AudioSyncFailureFallbackAction.TRY_SECONDARY_LANGUAGE,
+            decideAudioSyncFailureFallback(
+                isStartupSearch = true,
+                audioFailed = true,
+                audioNoSignal = false,
+                hasPrimaryFailoverCallback = true,
+                selectedUrlAlreadyFailed = true,
+                secondaryAlreadyAttempted = false,
+            ),
+        )
+        assertEquals(
+            AudioSyncFailureFallbackAction.TRY_SECONDARY_LANGUAGE,
+            decideAudioSyncFailureFallback(
+                isStartupSearch = true,
+                audioFailed = false,
+                audioNoSignal = true,
+                hasPrimaryFailoverCallback = false,
+                selectedUrlAlreadyFailed = false,
+                secondaryAlreadyAttempted = false,
+            ),
+        )
+        assertEquals(
+            AudioSyncFailureFallbackAction.NONE,
+            decideAudioSyncFailureFallback(
+                isStartupSearch = false,
+                audioFailed = true,
+                audioNoSignal = true,
+                hasPrimaryFailoverCallback = true,
+                selectedUrlAlreadyFailed = false,
+                secondaryAlreadyAttempted = false,
+            ),
+        )
+        assertEquals(
+            AudioSyncFailureFallbackAction.NONE,
+            decideAudioSyncFailureFallback(
+                isStartupSearch = true,
+                audioFailed = true,
+                audioNoSignal = false,
+                hasPrimaryFailoverCallback = true,
+                selectedUrlAlreadyFailed = true,
+                secondaryAlreadyAttempted = true,
+            ),
+        )
+    }
+
+    @Test
     fun `AutoSyncToastPolicy and deduplicator handle takeover, MPV, disabled, and NO_FIT cleanly`() {
         assertEquals(
             AutoSyncToastKind.AUDIO_TAKEOVER,

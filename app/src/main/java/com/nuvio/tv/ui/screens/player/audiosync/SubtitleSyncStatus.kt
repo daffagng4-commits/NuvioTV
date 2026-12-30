@@ -151,6 +151,32 @@ internal object SubtitleSyncDiagnosticsFormatter {
     }
 }
 
+internal enum class AudioSyncFailureFallbackAction {
+    TRY_NEXT_PRIMARY_ADDON,
+    TRY_SECONDARY_LANGUAGE,
+    NONE,
+}
+
+internal fun decideAudioSyncFailureFallback(
+    isStartupSearch: Boolean,
+    audioFailed: Boolean,
+    audioNoSignal: Boolean,
+    hasPrimaryFailoverCallback: Boolean,
+    selectedUrlAlreadyFailed: Boolean,
+    secondaryAlreadyAttempted: Boolean,
+): AudioSyncFailureFallbackAction {
+    if (!isStartupSearch || (!audioFailed && !audioNoSignal)) {
+        return AudioSyncFailureFallbackAction.NONE
+    }
+    if (hasPrimaryFailoverCallback && !selectedUrlAlreadyFailed) {
+        return AudioSyncFailureFallbackAction.TRY_NEXT_PRIMARY_ADDON
+    }
+    if (!secondaryAlreadyAttempted) {
+        return AudioSyncFailureFallbackAction.TRY_SECONDARY_LANGUAGE
+    }
+    return AudioSyncFailureFallbackAction.NONE
+}
+
 internal enum class AutoSyncToastKind {
     AUDIO_TAKEOVER,
     MPV_UNSUPPORTED,

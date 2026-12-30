@@ -23,6 +23,35 @@ import java.util.WeakHashMap
 internal fun embeddedTrackTranslationKey(track: TrackInfo): String =
     "embedded:${track.index}:${track.trackId ?: track.language ?: track.name}"
 
+internal object SidecarTranslateKeySyncPolicy {
+    enum class KeySyncAction {
+        KEEP_EXISTING_SESSION,
+        RESTART_WITH_NEW_KEY,
+        DISABLE_TARGET_INDONESIAN,
+        IGNORE,
+    }
+
+    fun decideOnCommittedSidecar(
+        activeIsEmbedded: Boolean,
+        activeEnabled: Boolean,
+        activeKey: String?,
+        expectedCurrentUrl: String,
+        newUrl: String,
+        resolvedSourceLang: String?,
+    ): KeySyncAction {
+        if (activeIsEmbedded || activeKey != expectedCurrentUrl) return KeySyncAction.IGNORE
+        if (newUrl == expectedCurrentUrl) return KeySyncAction.KEEP_EXISTING_SESSION
+        if (SubtitleTranslatePolicy.isIndonesianLanguage(resolvedSourceLang)) {
+            return KeySyncAction.DISABLE_TARGET_INDONESIAN
+        }
+        return if (activeEnabled) {
+            KeySyncAction.RESTART_WITH_NEW_KEY
+        } else {
+            KeySyncAction.IGNORE
+        }
+    }
+}
+
 private class PlayerSubtitleTranslateHost(
     private val controller: PlayerRuntimeController,
 ) {
@@ -388,12 +417,65 @@ internal fun PlayerRuntimeController.releaseSubtitleTranslation() {
     host.release()
 }
 
+internal fun PlayerRuntimeController.onPreparedSidecarSubtitleCommittedForTranslation(
+    expectedCurrentUrl: String,
+    newUrl: String,
+    newLang: String?,
+    timedCues: List<CuesWithTiming>,
+) {
+    val host = synchronized(translateHosts) { translateHosts[this] } ?: return
+    val resolvedLang = newLang?.takeIf { it.isNotBlank() } ?: host.activeLang
+    when (
+        SidecarTranslateKeySyncPolicy.decideOnCommittedSidecar(
+            activeIsEmbedded = host.activeIsEmbedded,
+            activeEnabled = host.activeEnabled,
+            activeKey = host.activeKey,
+            expectedCurrentUrl = expectedCurrentUrl,
+            newUrl = newUrl,
+            resolvedSourceLang = resolvedLang,
+        )
+    ) {
+        SidecarTranslateKeySyncPolicy.KeySyncAction.KEEP_EXISTING_SESSION -> Unit
+        SidecarTranslateKeySyncPolicy.KeySyncAction.DISABLE_TARGET_INDONESIAN -> {
+            host.activeKey = newUrl
+            host.activeLang = resolvedLang
+            host.activeEnabled = false
+            host.manualOverrideEnabled = null
+            host.coordinator.cancelSession(clearStatus = true)
+        }
+        SidecarTranslateKeySyncPolicy.KeySyncAction.RESTART_WITH_NEW_KEY -> {
+            host.activeKey = newUrl
+            host.activeLang = resolvedLang
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                startSidecarTranslationWindow(host, newUrl, resolvedLang, timedCues)
+            } else {
+                host.mainHandler.post {
+                    if (host.activeEnabled && host.activeKey == newUrl) {
+                        startSidecarTranslationWindow(host, newUrl, resolvedLang, timedCues)
+                    }
+                }
+            }
+        }
+        SidecarTranslateKeySyncPolicy.KeySyncAction.IGNORE -> {
+            if (!host.activeIsEmbedded && host.activeKey == expectedCurrentUrl && newUrl != expectedCurrentUrl) {
+                host.activeKey = newUrl
+                host.activeLang = resolvedLang
+            }
+        }
+    }
+}
+
 private fun PlayerRuntimeController.onSubtitleTranslationBatchLanded() {
     val host = synchronized(translateHosts) { translateHosts[this] } ?: return
     if (!host.activeEnabled) return
-    if (!host.activeIsEmbedded && activeSidecarSubtitleKey == host.activeKey) {
-        lastSidecarCueSignature = null
-        renderSidecarCuesAtCurrentPosition()
+    if (!host.activeIsEmbedded) {
+        host.mainHandler.post {
+            if (!host.activeEnabled) return@post
+            if (!host.activeIsEmbedded && activeSidecarSubtitleKey == host.activeKey) {
+                lastSidecarCueSignature = null
+                renderSidecarCuesAtCurrentPosition()
+            }
+        }
     } else if (host.activeIsEmbedded) {
         val key = host.activeKey ?: return
         host.graceBuffer.onTranslationAvailable(
