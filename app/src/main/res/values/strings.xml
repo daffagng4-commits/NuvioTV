@@ -3463,6 +3463,12 @@
     <string name="sub_translate_badge_mlkit_progress">Offline (ML Kit) %1$d%%</string>
     <string name="sub_translate_badge_gemini_active">AI Translated (Gemini)</string>
     <string name="sub_translate_badge_mlkit_active">Offline Translated (ML Kit)</string>
+    <string name="sub_translate_badge_preparing_mlkit">Preparing ML Kit…</string>
+    <string name="sub_translate_badge_preparing_gemini">Preparing Gemini…</string>
+    <string name="sub_translate_badge_mlkit_live">Offline ML Kit (Live • %1$d lines)</string>
+    <string name="sub_translate_badge_gemini_live">AI Gemini (Live • %1$d lines)</string>
+    <string name="sub_translate_toast_downloading">Downloading offline translation model (~30 MB)…</string>
+    <string name="sub_translate_toast_model_ready">Offline translation model ready.</string>
     <string name="autoplay_auto_failover_stream">Auto-failover stream</string>
     <string name="autoplay_auto_failover_stream_sub">Automatically try the next playable source if startup fails or buffers over 10 seconds</string>
     <string name="player_stream_failover_toast">Stream bermasalah, beralih ke sumber berikutnya...</string>

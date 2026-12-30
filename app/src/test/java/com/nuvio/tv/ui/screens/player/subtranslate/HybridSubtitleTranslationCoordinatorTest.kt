@@ -180,4 +180,71 @@ class HybridSubtitleTranslationCoordinatorTest {
         assertEquals("ML:Two", coordinator.lookup("sub-en", "Two"))
         assertTrue(statuses.any { it?.state is SubtitleTranslateState.FallbackToMlKit })
     }
+
+    @Test
+    fun translateLiveTextPublishesActiveLiveWithLineCount() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val mlKit = FakeTranslator(TranslateEngineKind.ML_KIT) { items ->
+            BatchTranslateResult.Success(
+                items.associate { (id, text) -> id to "ID:$text" },
+                TranslateEngineKind.ML_KIT,
+            )
+        }
+        val statuses = mutableListOf<SubtitleTranslateUiSnapshot?>()
+        val coordinator = HybridSubtitleTranslationCoordinator(
+            geminiTranslator = null,
+            mlKitTranslator = mlKit,
+            hasGeminiKey = { false },
+            ioDispatcher = dispatcher,
+            onStatusChanged = { statuses += it },
+        )
+
+        coordinator.translateLiveText(this, "emb-en", "en", "First line")
+        advanceUntilIdle()
+        coordinator.translateLiveText(this, "emb-en", "en", "Second line")
+        advanceUntilIdle()
+
+        val liveStates = statuses.mapNotNull { it?.state as? SubtitleTranslateState.ActiveLive }
+        assertEquals(2, liveStates.size)
+        assertEquals(1, liveStates[0].translatedLines)
+        assertEquals(2, liveStates[1].translatedLines)
+        assertEquals(TranslateEngineKind.ML_KIT, liveStates[1].engine)
+    }
+
+    @Test
+    fun windowedSidecarReportsProgressPercentageAndActiveAtCompletion() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val mlKit = FakeTranslator(TranslateEngineKind.ML_KIT) { items ->
+            BatchTranslateResult.Success(
+                items.associate { (id, text) -> id to "ID:$text" },
+                TranslateEngineKind.ML_KIT,
+            )
+        }
+        val statuses = mutableListOf<SubtitleTranslateUiSnapshot?>()
+        val coordinator = HybridSubtitleTranslationCoordinator(
+            geminiTranslator = null,
+            mlKitTranslator = mlKit,
+            hasGeminiKey = { false },
+            batchSize = 1,
+            ioDispatcher = dispatcher,
+            onStatusChanged = { statuses += it },
+        )
+
+        coordinator.startWindowedSession(
+            scope = this,
+            subtitleKey = "sidecar-en",
+            sourceLanguage = "en",
+            cues = listOf(
+                SubtitleTranslateCue(0, 1_000L, "Line one"),
+                SubtitleTranslateCue(1, 2_000L, "Line two"),
+            ),
+            initialPositionMs = 0L,
+        )
+        advanceUntilIdle()
+
+        assertTrue(statuses.any { (it?.state as? SubtitleTranslateState.Translating)?.progressPct == 50 })
+        val last = statuses.lastOrNull()?.state as? SubtitleTranslateState.Active
+        assertEquals(2, last?.translatedCount)
+        assertEquals(2, last?.totalCount)
+    }
 }

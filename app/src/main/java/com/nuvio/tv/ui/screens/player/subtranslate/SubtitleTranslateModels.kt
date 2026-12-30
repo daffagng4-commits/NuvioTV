@@ -62,6 +62,11 @@ internal sealed interface SubtitleTranslateState {
         val totalCount: Int,
     ) : SubtitleTranslateState
 
+    data class ActiveLive(
+        val engine: TranslateEngineKind,
+        val translatedLines: Int,
+    ) : SubtitleTranslateState
+
     data class FallbackToMlKit(val reason: String) : SubtitleTranslateState
     data class Unavailable(val reason: String) : SubtitleTranslateState
 }

@@ -47,6 +47,18 @@ internal fun SubtitleTranslateBadge(
             TranslateEngineKind.ML_KIT ->
                 stringResource(R.string.sub_translate_badge_mlkit_active) to Color(0xFF15803D)
         }
+        is SubtitleTranslateState.ActiveLive -> when (state.engine) {
+            TranslateEngineKind.GEMINI -> if (state.translatedLines <= 0) {
+                stringResource(R.string.sub_translate_badge_preparing_gemini) to Color(0xFF1D4ED8)
+            } else {
+                stringResource(R.string.sub_translate_badge_gemini_live, state.translatedLines) to Color(0xFF15803D)
+            }
+            TranslateEngineKind.ML_KIT -> if (state.translatedLines <= 0) {
+                stringResource(R.string.sub_translate_badge_preparing_mlkit) to Color(0xFF1D4ED8)
+            } else {
+                stringResource(R.string.sub_translate_badge_mlkit_live, state.translatedLines) to Color(0xFF15803D)
+            }
+        }
         is SubtitleTranslateState.FallbackToMlKit ->
             stringResource(R.string.sub_translate_badge_mlkit_active) to Color(0xFFB45309)
         is SubtitleTranslateState.Unavailable ->

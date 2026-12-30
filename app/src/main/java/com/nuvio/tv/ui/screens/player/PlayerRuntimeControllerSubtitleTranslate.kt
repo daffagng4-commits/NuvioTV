@@ -2,9 +2,12 @@ package com.nuvio.tv.ui.screens.player
 
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.text.Cue
 import androidx.media3.extractor.text.CuesWithTiming
+import com.nuvio.tv.R
+import com.nuvio.tv.ui.screens.player.subtranslate.EmbeddedCueGraceBuffer
 import com.nuvio.tv.ui.screens.player.subtranslate.GeminiSubtitleTranslator
 import com.nuvio.tv.ui.screens.player.subtranslate.HybridSubtitleTranslationCoordinator
 import com.nuvio.tv.ui.screens.player.subtranslate.MlKitOnDeviceTranslator
@@ -21,13 +24,42 @@ internal fun embeddedTrackTranslationKey(track: TrackInfo): String =
     "embedded:${track.index}:${track.trackId ?: track.language ?: track.name}"
 
 private class PlayerSubtitleTranslateHost(
-    controller: PlayerRuntimeController,
+    private val controller: PlayerRuntimeController,
 ) {
-    val mlKitTranslator = MlKitOnDeviceTranslator()
+    val mainHandler = Handler(Looper.getMainLooper())
+    val graceBuffer = EmbeddedCueGraceBuffer<Cue>(graceMs = EmbeddedCueGraceBuffer.DEFAULT_GRACE_MS)
+    val mlKitTranslator = MlKitOnDeviceTranslator(
+        onModelDownloadStarted = {
+            activeKey?.let { key ->
+                SubtitleTranslateStatus.publish(
+                    SubtitleTranslateUiSnapshot(
+                        subtitleKey = key,
+                        enabled = true,
+                        state = SubtitleTranslateState.DownloadingModel,
+                    ),
+                )
+            }
+            mainHandler.post {
+                Toast.makeText(
+                    controller.context,
+                    controller.context.getString(R.string.sub_translate_toast_downloading),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        },
+        onModelDownloadCompleted = {
+            mainHandler.post {
+                Toast.makeText(
+                    controller.context,
+                    controller.context.getString(R.string.sub_translate_toast_model_ready),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        },
+    )
     val geminiTranslator = GeminiSubtitleTranslator(
         apiKeyProvider = { SubtitleTranslateSettings.getGeminiApiKey() },
     )
-    val mainHandler = Handler(Looper.getMainLooper())
     val coordinator = HybridSubtitleTranslationCoordinator(
         geminiTranslator = geminiTranslator,
         mlKitTranslator = mlKitTranslator,
@@ -60,6 +92,7 @@ private class PlayerSubtitleTranslateHost(
     var lastEmbeddedRawCues: List<Cue> = emptyList()
 
     fun release() {
+        graceBuffer.reset()
         coordinator.cancelSession(clearStatus = true)
         mlKitTranslator.close()
     }
@@ -175,6 +208,7 @@ internal fun PlayerRuntimeController.subtitleTranslationRevision(): Long {
 internal fun PlayerRuntimeController.onEmbeddedTrackSelectedForTranslation(track: TrackInfo?) {
     SubtitleTranslateSettings.ensureLoaded(context)
     val host = translateHost()
+    host.graceBuffer.reset()
     host.coordinator.cancelSession(clearStatus = true)
     host.lastEmbeddedRawCues = emptyList()
     if (track == null) {
@@ -203,17 +237,19 @@ internal fun PlayerRuntimeController.onEmbeddedTrackSelectedForTranslation(track
     )
     host.activeEnabled = shouldRun && !isImage && !SubtitleTranslatePolicy.isIndonesianLanguage(track.language)
     if (host.activeEnabled) {
+        val engine = if (SubtitleTranslateSettings.hasGeminiApiKey.value) {
+            com.nuvio.tv.ui.screens.player.subtranslate.TranslateEngineKind.GEMINI
+        } else {
+            host.mlKitTranslator.probeModelDownloadedAsync(scope, track.language)
+            com.nuvio.tv.ui.screens.player.subtranslate.TranslateEngineKind.ML_KIT
+        }
         SubtitleTranslateStatus.publish(
             SubtitleTranslateUiSnapshot(
                 subtitleKey = key,
                 enabled = true,
-                state = SubtitleTranslateState.Translating(
-                    engine = if (SubtitleTranslateSettings.hasGeminiApiKey.value) {
-                        com.nuvio.tv.ui.screens.player.subtranslate.TranslateEngineKind.GEMINI
-                    } else {
-                        com.nuvio.tv.ui.screens.player.subtranslate.TranslateEngineKind.ML_KIT
-                    },
-                    progressPct = 0,
+                state = SubtitleTranslateState.ActiveLive(
+                    engine = engine,
+                    translatedLines = 0,
                 ),
             ),
         )
@@ -239,24 +275,30 @@ internal fun PlayerRuntimeController.interceptEmbeddedCuesForTranslation(cues: L
         return cues
     }
 
-    var changed = false
-    val out = ArrayList<Cue>(cues.size)
-    for (cue in cues) {
-        val raw = cue.text?.toString()
-        if (raw.isNullOrBlank()) {
-            out += cue
-            continue
-        }
-        val translated = host.coordinator.lookup(key, raw)
-        if (translated != null && translated != raw) {
-            out += cue.buildUpon().setText(translated).build()
-            changed = true
-        } else {
-            host.coordinator.translateLiveText(scope, key, host.activeLang, raw)
-            out += cue
-        }
-    }
-    return if (changed) out else cues
+    val isReadyForGrace = SubtitleTranslateSettings.hasGeminiApiKey.value ||
+        host.mlKitTranslator.isModelReady(host.activeLang)
+    return host.graceBuffer.onIncomingCues(
+        cues = cues,
+        isReadyForGrace = isReadyForGrace,
+        extractText = { it.text?.toString() },
+        lookupCached = { raw -> host.coordinator.lookup(key, raw) },
+        buildWithText = { cue, translated -> cue.buildUpon().setText(translated).build() },
+        requestTranslation = { raw -> host.coordinator.translateLiveText(scope, key, host.activeLang, raw) },
+        scheduleFallback = { delayMs, fire ->
+            val runnable = Runnable { fire() }
+            host.mainHandler.postDelayed(runnable, delayMs)
+            object : EmbeddedCueGraceBuffer.TimerHandle {
+                override fun cancel() {
+                    host.mainHandler.removeCallbacks(runnable)
+                }
+            }
+        },
+        onRenderCues = { rendered ->
+            host.mainHandler.post {
+                exoSubtitleViewRef?.get()?.setCues(rendered)
+            }
+        },
+    )
 }
 
 internal fun PlayerRuntimeController.toggleManualSubtitleTranslation() {
@@ -294,6 +336,7 @@ internal fun PlayerRuntimeController.toggleManualSubtitleTranslation() {
     host.activeEnabled = nextEnabled
 
     if (!nextEnabled) {
+        host.graceBuffer.reset()
         host.coordinator.cancelSession(clearStatus = false)
         SubtitleTranslateStatus.publish(
             SubtitleTranslateUiSnapshot(
@@ -335,6 +378,7 @@ internal fun PlayerRuntimeController.notifySubtitleTranslationSeek(positionMs: L
 internal fun PlayerRuntimeController.stopSubtitleTranslationSession(clearStatus: Boolean = true) {
     val host = synchronized(translateHosts) { translateHosts[this] } ?: return
     host.activeEnabled = false
+    host.graceBuffer.reset()
     host.lastEmbeddedRawCues = emptyList()
     host.coordinator.cancelSession(clearStatus = clearStatus)
 }
@@ -350,10 +394,17 @@ private fun PlayerRuntimeController.onSubtitleTranslationBatchLanded() {
     if (!host.activeIsEmbedded && activeSidecarSubtitleKey == host.activeKey) {
         lastSidecarCueSignature = null
         renderSidecarCuesAtCurrentPosition()
-    } else if (host.activeIsEmbedded && host.lastEmbeddedRawCues.isNotEmpty()) {
-        val updated = interceptEmbeddedCuesForTranslation(host.lastEmbeddedRawCues)
-        host.mainHandler.post {
-            exoSubtitleViewRef?.get()?.setCues(updated)
-        }
+    } else if (host.activeIsEmbedded) {
+        val key = host.activeKey ?: return
+        host.graceBuffer.onTranslationAvailable(
+            extractText = { it.text?.toString() },
+            lookupCached = { raw -> host.coordinator.lookup(key, raw) },
+            buildWithText = { cue, translated -> cue.buildUpon().setText(translated).build() },
+            onRenderCues = { updated ->
+                host.mainHandler.post {
+                    exoSubtitleViewRef?.get()?.setCues(updated)
+                }
+            },
+        )
     }
 }

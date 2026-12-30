@@ -252,7 +252,10 @@ internal class HybridSubtitleTranslationCoordinator(
                             SubtitleTranslateUiSnapshot(
                                 subtitleKey = subtitleKey,
                                 enabled = true,
-                                state = SubtitleTranslateState.Active(outcome.engine, cache.size, cache.size),
+                                state = SubtitleTranslateState.ActiveLive(
+                                    engine = outcome.engine,
+                                    translatedLines = cache.size,
+                                ),
                             ),
                         )
                     }

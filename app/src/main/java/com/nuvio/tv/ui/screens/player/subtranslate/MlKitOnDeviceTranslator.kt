@@ -2,7 +2,9 @@ package com.nuvio.tv.ui.screens.player.subtranslate
 
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
@@ -11,17 +13,45 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * On-device offline fallback translator powered by Google ML Kit (`* -> id`).
  * Model (~30 MB) is downloaded dynamically on first use and cached by Google Play Services / ML Kit.
  */
-internal class MlKitOnDeviceTranslator : SubtitleBatchTranslator {
+internal class MlKitOnDeviceTranslator(
+    private val onModelDownloadStarted: () -> Unit = {},
+    private val onModelDownloadCompleted: () -> Unit = {},
+) : SubtitleBatchTranslator {
     override val engineKind: TranslateEngineKind = TranslateEngineKind.ML_KIT
 
     private val translators = ConcurrentHashMap<String, Translator>()
     private val readyModels = ConcurrentHashMap.newKeySet<String>()
+
+    fun isModelReady(sourceLanguage: String?): Boolean {
+        val mlKitSource = resolveMlKitSourceLanguage(sourceLanguage) ?: return false
+        return mlKitSource == TranslateLanguage.INDONESIAN || mlKitSource in readyModels
+    }
+
+    fun probeModelDownloadedAsync(scope: CoroutineScope, sourceLanguage: String?) {
+        val mlKitSource = resolveMlKitSourceLanguage(sourceLanguage) ?: return
+        if (mlKitSource == TranslateLanguage.INDONESIAN || mlKitSource in readyModels) return
+        scope.launch(Dispatchers.IO) {
+            val bothDownloaded = runCatching {
+                val manager = RemoteModelManager.getInstance()
+                val srcOk = manager.isModelDownloaded(TranslateRemoteModel.Builder(mlKitSource).build()).awaitResult()
+                val idOk = manager.isModelDownloaded(TranslateRemoteModel.Builder(TranslateLanguage.INDONESIAN).build()).awaitResult()
+                srcOk && idOk
+            }.getOrDefault(false)
+            if (bothDownloaded) {
+                readyModels.add(mlKitSource)
+                SubtitleTranslateSettings.updateMlKitModelState(MlKitModelState.Ready)
+            }
+        }
+    }
 
     override suspend fun translateBatch(
         sourceLanguage: String?,
@@ -47,9 +77,21 @@ internal class MlKitOnDeviceTranslator : SubtitleBatchTranslator {
         }
 
         if (mlKitSource !in readyModels) {
-            SubtitleTranslateSettings.updateMlKitModelState(MlKitModelState.Downloading)
+            val alreadyDownloaded = runCatching {
+                val manager = RemoteModelManager.getInstance()
+                val srcOk = manager.isModelDownloaded(TranslateRemoteModel.Builder(mlKitSource).build()).awaitResult()
+                val idOk = manager.isModelDownloaded(TranslateRemoteModel.Builder(TranslateLanguage.INDONESIAN).build()).awaitResult()
+                srcOk && idOk
+            }.getOrDefault(false)
+            if (!alreadyDownloaded) {
+                SubtitleTranslateSettings.updateMlKitModelState(MlKitModelState.Downloading)
+                onModelDownloadStarted()
+            }
             try {
-                translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).awaitResult()
+                if (!alreadyDownloaded) {
+                    translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).awaitResult()
+                    onModelDownloadCompleted()
+                }
                 readyModels.add(mlKitSource)
                 SubtitleTranslateSettings.updateMlKitModelState(MlKitModelState.Ready)
             } catch (cancel: CancellationException) {
