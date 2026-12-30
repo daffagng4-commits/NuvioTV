@@ -192,6 +192,9 @@ data class PlayerUiState(
     val playerBadgeFilters: List<CompiledStreamBadgeFilter> = emptyList(),
     val error: String? = null,
     val showSwitchToMpvErrorAction: Boolean = false,
+    val canAutoSwitchSourceOnError: Boolean = false,
+    val canChooseSourceManuallyOnError: Boolean = false,
+    val isSwitchingSourceFromError: Boolean = false,
     val playbackIssueReportStatus: PlaybackIssueReportStatus = PlaybackIssueReportStatus.Idle,
     val playbackIssueReportId: String? = null,
     val playbackIssueReportError: String? = null,
@@ -406,6 +409,8 @@ sealed class PlayerEvent {
     data object OnToggleAspectRatio : PlayerEvent()
     data object OnSwitchInternalPlayerEngine : PlayerEvent()
     data object OnSwitchToMpvPlayer : PlayerEvent()
+    data object OnAutoSwitchSourceFromError : PlayerEvent()
+    data object OnChooseSourceManuallyFromError : PlayerEvent()
     data object OnShowStreamInfo : PlayerEvent()
     data object OnDismissStreamInfo : PlayerEvent()
     data object OnTogglePlayerStatsHud : PlayerEvent()

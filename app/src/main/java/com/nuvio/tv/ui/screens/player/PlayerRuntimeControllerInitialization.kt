@@ -1713,6 +1713,13 @@ internal fun PlayerRuntimeController.initializePlayer(
                             // Fatal error: stop any next-episode auto-play that may have been
                             // armed by a short placeholder ENDED or residual post-play state.
                             cancelNextEpisodeAutoPlayOnFatalError()
+                            com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+                                url = currentStreamUrl,
+                                infoHash = currentInfoHash,
+                                fileIdx = currentFileIdx,
+                                reason = "fatal_error",
+                            )
+                            val sourceAvailability = computeErrorOverlaySourceAvailability()
                             val canSwitchToMpvOnFatal = currentInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER &&
                                 (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                                  error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
@@ -1724,6 +1731,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 it.copy(
                                     error = detailedError,
                                     showSwitchToMpvErrorAction = canSwitchToMpvOnFatal,
+                                    canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+                                    canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+                                    isSwitchingSourceFromError = false,
                                     showLoadingOverlay = false,
                                     showPauseOverlay = false,
                                     loadingIssueReportVisible = false,
@@ -1976,9 +1986,19 @@ internal fun PlayerRuntimeController.initializePlayer(
             scope.launch {
                 runCatching { playerSettingsDataStore.setLastPlaybackDiagnostics(diagnostics) }
             }
+            com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+                url = currentStreamUrl,
+                infoHash = currentInfoHash,
+                fileIdx = currentFileIdx,
+                reason = "initialize_failed",
+            )
+            val sourceAvailability = computeErrorOverlaySourceAvailability()
             _uiState.update {
                 it.copy(
                     error = displayError,
+                    canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+                    canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+                    isSwitchingSourceFromError = false,
                     showLoadingOverlay = false,
                     loadingIssueReportVisible = false,
                     loadingIssueElapsedMs = 0L

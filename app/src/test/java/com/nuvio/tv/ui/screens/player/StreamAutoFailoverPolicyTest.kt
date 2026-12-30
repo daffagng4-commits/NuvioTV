@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.screens.stream.DeviceCapabilityProfile
 import com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklistStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -160,5 +161,93 @@ class StreamAutoFailoverPolicyTest {
             blacklist = blacklist,
         )
         assertEquals("S3", picked?.name)
+    }
+
+    @Test
+    fun errorOverlayAutoSwitchBlacklistsFailedAndFollowsModeRankingUntilExhausted() {
+        val device = DeviceCapabilityProfile(
+            maxDisplayHeight = 2160,
+            maxHwVideoHeight = 2160,
+            supportsHdr10 = true,
+            supportsDolbyVision = true,
+            hasHwAv1 = true,
+            hasHwHevc10Bit = true,
+        )
+        val highRemux = httpStream("4K REMUX 70 Mbps", "https://cdn.example.com/remux.mkv")
+        val safe1080 = httpStream("1080p WEB-DL 10 Mbps", "https://cdn.example.com/1080.mkv")
+        val safe720 = httpStream("720p WEB-DL 5 Mbps", "https://cdn.example.com/720.mkv")
+        val candidates = listOf(highRemux, safe1080, safe720)
+
+        // Easy Mode: skips 70 Mbps REMUX and picks 1080p 10 Mbps first, then 720p 5 Mbps, then null
+        val easyBlacklist = SessionBadStreamBlacklistStore()
+        assertTrue(
+            ErrorOverlaySourceActionsPolicy.hasRemainingAutoSwitchCandidate(
+                candidates = candidates,
+                currentUrl = highRemux.url,
+                currentInfoHash = null,
+                currentFileIdx = null,
+                blacklist = easyBlacklist,
+                easyModeEnabled = true,
+                device = device,
+            ),
+        )
+        val firstEasy = ErrorOverlaySourceActionsPolicy.selectNextSourceForManualAutoSwitch(
+            candidates = candidates,
+            currentUrl = highRemux.url,
+            currentInfoHash = null,
+            currentFileIdx = null,
+            blacklist = easyBlacklist,
+            easyModeEnabled = true,
+            device = device,
+        )
+        assertEquals("1080p WEB-DL 10 Mbps", firstEasy?.name)
+        assertTrue(easyBlacklist.isBlacklisted(highRemux))
+
+        val secondEasy = ErrorOverlaySourceActionsPolicy.selectNextSourceForManualAutoSwitch(
+            candidates = candidates,
+            currentUrl = safe1080.url,
+            currentInfoHash = null,
+            currentFileIdx = null,
+            blacklist = easyBlacklist,
+            easyModeEnabled = true,
+            device = device,
+        )
+        assertEquals("720p WEB-DL 5 Mbps", secondEasy?.name)
+
+        val thirdEasy = ErrorOverlaySourceActionsPolicy.selectNextSourceForManualAutoSwitch(
+            candidates = candidates,
+            currentUrl = safe720.url,
+            currentInfoHash = null,
+            currentFileIdx = null,
+            blacklist = easyBlacklist,
+            easyModeEnabled = true,
+            device = device,
+        )
+        assertNull(thirdEasy)
+        assertFalse(
+            ErrorOverlaySourceActionsPolicy.hasRemainingAutoSwitchCandidate(
+                candidates = candidates,
+                currentUrl = safe720.url,
+                currentInfoHash = null,
+                currentFileIdx = null,
+                blacklist = easyBlacklist,
+                easyModeEnabled = true,
+                device = device,
+            ),
+        )
+
+        // Mode Ori: follows original order skipping blacklisted stream
+        val oriBlacklist = SessionBadStreamBlacklistStore()
+        val firstOri = ErrorOverlaySourceActionsPolicy.selectNextSourceForManualAutoSwitch(
+            candidates = candidates,
+            currentUrl = safe1080.url,
+            currentInfoHash = null,
+            currentFileIdx = null,
+            blacklist = oriBlacklist,
+            easyModeEnabled = false,
+            device = device,
+        )
+        assertEquals("4K REMUX 70 Mbps", firstOri?.name)
+        assertTrue(oriBlacklist.isBlacklisted(safe1080))
     }
 }

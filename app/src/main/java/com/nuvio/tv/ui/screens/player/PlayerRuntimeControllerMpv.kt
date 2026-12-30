@@ -77,9 +77,19 @@ internal fun PlayerRuntimeController.attachMpvView(view: NuvioMpvSurfaceView?) {
             return@onFailure
         }
         cancelNextEpisodeAutoPlayOnFatalError()
+        com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+            url = currentStreamUrl,
+            infoHash = currentInfoHash,
+            fileIdx = currentFileIdx,
+            reason = "mpv_surface_failed",
+        )
+        val sourceAvailability = computeErrorOverlaySourceAvailability()
         _uiState.update { state ->
             state.copy(
                 error = detailedError,
+                canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+                canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+                isSwitchingSourceFromError = false,
                 showLoadingOverlay = false,
                 playbackEnded = false,
                 postPlayMode = null
@@ -203,9 +213,19 @@ internal fun PlayerRuntimeController.initializeMpvPlayer(
             return@onFailure
         }
         cancelNextEpisodeAutoPlayOnFatalError()
+        com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+            url = currentStreamUrl,
+            infoHash = currentInfoHash,
+            fileIdx = currentFileIdx,
+            reason = "mpv_playback_failed",
+        )
+        val sourceAvailability = computeErrorOverlaySourceAvailability()
         _uiState.update {
             it.copy(
                 error = detailedError,
+                canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+                canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+                isSwitchingSourceFromError = false,
                 showLoadingOverlay = false,
                 isBuffering = false,
                 playbackEnded = false,

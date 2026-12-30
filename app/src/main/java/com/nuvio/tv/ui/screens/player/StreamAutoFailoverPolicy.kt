@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.screens.stream.DeviceCapabilityProfile
+import com.nuvio.tv.ui.screens.stream.EasyModeStreamRanker
 import com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklistStore
 import java.util.Locale
 
@@ -110,5 +112,96 @@ internal class StreamAutoFailoverSession(
         attemptedKeys.add(StreamAutoFailoverPolicy.failoverKey(next))
         attemptsUsed += 1
         return next
+    }
+}
+
+internal object ErrorOverlaySourceActionsPolicy {
+    fun selectNextSourceForManualAutoSwitch(
+        candidates: List<Stream>,
+        currentUrl: String?,
+        currentInfoHash: String?,
+        currentFileIdx: Int?,
+        blacklist: SessionBadStreamBlacklistStore,
+        easyModeEnabled: Boolean,
+        device: DeviceCapabilityProfile,
+        fallbackRuntimeMinutes: Int? = null,
+    ): Stream? {
+        blacklist.markBadUrl(
+            url = currentUrl,
+            infoHash = currentInfoHash,
+            fileIdx = currentFileIdx,
+            reason = "error_overlay_manual_switch",
+        )
+        val excludedKeys = buildCurrentIdentityKeys(currentUrl, currentInfoHash, currentFileIdx)
+        val ordered = computeOrderedCandidates(
+            candidates = candidates,
+            blacklist = blacklist,
+            easyModeEnabled = easyModeEnabled,
+            device = device,
+            fallbackRuntimeMinutes = fallbackRuntimeMinutes,
+        )
+        return ordered.firstOrNull { stream ->
+            StreamAutoFailoverPolicy.failoverKey(stream) !in excludedKeys
+        }
+    }
+
+    fun hasRemainingAutoSwitchCandidate(
+        candidates: List<Stream>,
+        currentUrl: String?,
+        currentInfoHash: String?,
+        currentFileIdx: Int?,
+        blacklist: SessionBadStreamBlacklistStore,
+        easyModeEnabled: Boolean,
+        device: DeviceCapabilityProfile,
+        fallbackRuntimeMinutes: Int? = null,
+    ): Boolean {
+        val excludedKeys = buildCurrentIdentityKeys(currentUrl, currentInfoHash, currentFileIdx)
+        val ordered = computeOrderedCandidates(
+            candidates = candidates,
+            blacklist = blacklist,
+            easyModeEnabled = easyModeEnabled,
+            device = device,
+            fallbackRuntimeMinutes = fallbackRuntimeMinutes,
+        )
+        return ordered.any { stream ->
+            StreamAutoFailoverPolicy.failoverKey(stream) !in excludedKeys
+        }
+    }
+
+    private fun computeOrderedCandidates(
+        candidates: List<Stream>,
+        blacklist: SessionBadStreamBlacklistStore,
+        easyModeEnabled: Boolean,
+        device: DeviceCapabilityProfile,
+        fallbackRuntimeMinutes: Int?,
+    ): List<Stream> {
+        if (candidates.isEmpty()) return emptyList()
+        return if (easyModeEnabled) {
+            EasyModeStreamRanker.rankStreams(
+                streams = candidates,
+                device = device,
+                fallbackRuntimeMinutes = fallbackRuntimeMinutes,
+                blacklist = blacklist,
+            )
+        } else {
+            candidates.filter {
+                StreamAutoFailoverPolicy.isPlayableCandidate(it) &&
+                    !blacklist.isBlacklisted(it)
+            }
+        }
+    }
+
+    private fun buildCurrentIdentityKeys(
+        currentUrl: String?,
+        currentInfoHash: String?,
+        currentFileIdx: Int?,
+    ): Set<String> {
+        val keys = HashSet<String>(2)
+        StreamAutoFailoverPolicy.normalizeUrlKey(currentUrl)?.let { keys.add("url:$it") }
+        val hash = currentInfoHash?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }
+        if (hash != null) {
+            keys.add("hash:$hash:${currentFileIdx ?: -1}")
+        }
+        return keys
     }
 }
