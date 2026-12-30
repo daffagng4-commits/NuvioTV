@@ -366,4 +366,84 @@ class EasyModeStreamRankerTest {
         assertEquals(EasyModeClass.CLASS_B_UNKNOWN_HTTP, ranked[1].streamClass)
         assertEquals("1080p Direct", ranked[1].stream.name)
     }
+
+    @Test
+    fun safetyNetFallbackKeepsPlayableStreamsWhenHwFilterRejectsAll() {
+        val strictDevice = tv1080p.copy(hasHwHevc10Bit = false, maxHwBitrateMbps = 5.0)
+        val s35 = httpStream("4K HEVC 10bit 35 Mbps", "https://cdn.example/s35.mkv")
+        val s18 = httpStream("1080p HEVC 10bit 18 Mbps", "https://cdn.example/s18.mkv")
+        val s12 = httpStream("1080p HEVC 10bit 12 Mbps", "https://cdn.example/s12.mkv")
+
+        val ranked = EasyModeStreamRanker.rank(
+            streams = listOf(s35, s18, s12),
+            device = strictDevice,
+            blacklist = SessionBadStreamBlacklistStore(),
+        )
+
+        assertEquals(
+            listOf("1080p HEVC 10bit 12 Mbps", "1080p HEVC 10bit 18 Mbps", "4K HEVC 10bit 35 Mbps"),
+            ranked.map { it.stream.name },
+        )
+        assertTrue(ranked.all { it.isSafetyNetFallback })
+        assertFalse(EasyModeStreamRanker.hasIdealEarlyPickCandidate(ranked, strictDevice))
+    }
+
+    @Test
+    fun safetyNetFallbackStillRespectsBlacklistAndNonVideoCards() {
+        val strictDevice = tv1080p.copy(hasHwHevc10Bit = false, maxHwBitrateMbps = 5.0)
+        val infoCard = Stream(
+            name = "Status Film",
+            title = "Info only",
+            description = null,
+            url = null,
+            ytId = null,
+            infoHash = null,
+            fileIdx = null,
+            externalUrl = null,
+            behaviorHints = null,
+            addonName = "Status Film",
+            addonLogo = null,
+        )
+        val externalOnly = httpStream("External", "https://example.com").copy(
+            url = null,
+            externalUrl = "https://example.com/watch",
+        )
+        val blacklisted = httpStream("1080p HEVC 10bit 10 Mbps", "https://cdn.example/bad.mkv")
+        val blacklist = SessionBadStreamBlacklistStore()
+        blacklist.markBad(blacklisted, "short_placeholder_video")
+
+        val emptyResult = EasyModeStreamRanker.rank(
+            streams = listOf(infoCard, externalOnly, blacklisted),
+            device = strictDevice,
+            blacklist = blacklist,
+        )
+        assertTrue(emptyResult.isEmpty())
+
+        val camFallback = httpStream("1080p HDCAM 6 Mbps", "https://cdn.example/cam.mkv")
+        val validFallback = httpStream("1080p HEVC 10bit 15 Mbps", "https://cdn.example/ok.mkv")
+        val nonEmptyResult = EasyModeStreamRanker.rank(
+            streams = listOf(infoCard, externalOnly, blacklisted, camFallback, validFallback),
+            device = strictDevice,
+            blacklist = blacklist,
+        )
+        assertEquals(listOf("1080p HEVC 10bit 15 Mbps"), nonEmptyResult.map { it.stream.name })
+        assertTrue(nonEmptyResult.first().isSafetyNetFallback)
+    }
+
+    @Test
+    fun normalPriorityUnchangedWhenStandardCandidatesExist() {
+        val av1NoHw = httpStream("1080p AV1 8 Mbps", "https://cdn.example/av1.mkv")
+        val cam = httpStream("1080p HDCAM 6 Mbps", "https://cdn.example/cam.mkv")
+        val safe1080 = httpStream("1080p WEB-DL 14 Mbps", "https://cdn.example/safe1080.mkv")
+        val safe720 = httpStream("720p WEB-DL 5 Mbps", "https://cdn.example/safe720.mkv")
+
+        val ranked = EasyModeStreamRanker.rank(
+            streams = listOf(av1NoHw, cam, safe720, safe1080),
+            device = tv1080p,
+            blacklist = SessionBadStreamBlacklistStore(),
+        )
+
+        assertEquals(listOf("1080p WEB-DL 14 Mbps", "720p WEB-DL 5 Mbps"), ranked.map { it.stream.name })
+        assertTrue(ranked.none { it.isSafetyNetFallback })
+    }
 }

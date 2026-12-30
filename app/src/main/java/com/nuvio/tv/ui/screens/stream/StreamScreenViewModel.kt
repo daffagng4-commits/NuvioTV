@@ -72,7 +72,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import javax.inject.Inject
 
 private const val TAG = "StreamScreenViewModel"
@@ -105,7 +104,6 @@ class StreamScreenViewModel @Inject constructor(
     private val torrentService: TorrentService,
     private val serverStreams: ServerStreams,
     private val serverPlayback: ServerPlayback,
-    private val okHttpClient: OkHttpClient,
     party: com.nuvio.tv.core.party.PartyRepository,
     profileManager: com.nuvio.tv.core.profile.ProfileManager,
     savedStateHandle: SavedStateHandle
@@ -773,59 +771,35 @@ class StreamScreenViewModel @Inject constructor(
                 if (!isFinalPass && !EasyModeStreamRanker.hasIdealEarlyPickCandidate(ranked, device)) {
                     return false
                 }
-                if (ranked.isNotEmpty() && playerSettings.showPlayerLoadingStatus) {
+                if (ranked.isNotEmpty()) {
+                    EasyModeRankedStreamsHolder.set(
+                        key = buildEasyModeRequestKey(),
+                        streams = ranked.map { it.stream },
+                    )
+                    resolvedAutoPlayTarget = true
                     updateUiStateIfChanged {
                         it.copy(
-                            directAutoPlayMessage = context.getString(R.string.stream_easy_mode_checking_source),
+                            autoPlayStream = ranked.first().stream,
                             showDirectAutoPlayOverlay = true,
+                            directAutoPlayMessage = null,
                         )
                     }
+                    return true
                 }
-                val prober = StreamPreFlightProber(
-                    baseClient = okHttpClient,
-                    blacklist = SessionBadStreamBlacklist.store,
-                )
-                return when (
-                    val probeResult = prober.selectFirstHealthy(
-                        candidates = ranked,
-                        device = device,
-                        fallbackRuntimeMinutes = effectiveRuntimeMinutes,
-                        contentType = contentType,
-                    )
-                ) {
-                    is PreFlightProbeResult.Selected -> {
-                        EasyModeRankedStreamsHolder.set(
-                            key = buildEasyModeRequestKey(),
-                            streams = ranked.map { it.stream },
+                if (isFinalPass) {
+                    autoPlayHandledForSession = true
+                    directAutoPlayFlowEnabledForSession = false
+                    updateUiStateIfChanged {
+                        it.copy(
+                            isLoading = false,
+                            isDirectAutoPlayFlow = false,
+                            showDirectAutoPlayOverlay = false,
+                            directAutoPlayMessage = null,
                         )
-                        resolvedAutoPlayTarget = true
-                        updateUiStateIfChanged {
-                            it.copy(
-                                autoPlayStream = probeResult.candidate.stream,
-                                showDirectAutoPlayOverlay = true,
-                                directAutoPlayMessage = null,
-                            )
-                        }
-                        true
                     }
-                    is PreFlightProbeResult.NoHealthyCandidate -> {
-                        if (isFinalPass) {
-                            autoPlayHandledForSession = true
-                            directAutoPlayFlowEnabledForSession = false
-                            updateUiStateIfChanged {
-                                it.copy(
-                                    isLoading = false,
-                                    isDirectAutoPlayFlow = false,
-                                    showDirectAutoPlayOverlay = false,
-                                    directAutoPlayMessage = null,
-                                    playbackErrorMessage = context.getString(R.string.stream_easy_mode_no_healthy_fallback),
-                                )
-                            }
-                            externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
-                        }
-                        false
-                    }
+                    externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
                 }
+                return false
             }
 
             if (shouldAttemptEmbeddedMetaStreamLookup()) {

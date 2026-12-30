@@ -21,6 +21,7 @@ internal data class EasyModeRankedCandidate(
     val sourceQualityRank: Int,
     val isHls: Boolean,
     val originalIndex: Int,
+    val isSafetyNetFallback: Boolean = false,
 )
 
 /**
@@ -116,6 +117,15 @@ internal object EasyModeStreamRanker {
         }
 
         val maxDisplayHeight = device.effectiveMaxHeight
+        if (accepted.isEmpty()) {
+            return buildSafetyNetFallback(
+                streams = streams,
+                blacklist = blacklist,
+                fallbackRuntimeMinutes = fallbackRuntimeMinutes,
+                softCapMbps = softCapMbps,
+                maxDisplayHeight = maxDisplayHeight,
+            )
+        }
         return accepted.sortedWith(
             Comparator { a, b ->
                 val classCmp = a.streamClass.priority.compareTo(b.streamClass.priority)
@@ -216,8 +226,104 @@ internal object EasyModeStreamRanker {
     ): Boolean {
         val minIdealResolution = minOf(1080, device.effectiveMaxHeight)
         return ranked.any {
-            it.streamClass == EasyModeClass.CLASS_A_SAFE_HTTP && it.resolution >= minIdealResolution
+            !it.isSafetyNetFallback &&
+                it.streamClass == EasyModeClass.CLASS_A_SAFE_HTTP &&
+                it.resolution >= minIdealResolution
         }
+    }
+
+    private fun buildSafetyNetFallback(
+        streams: List<Stream>,
+        blacklist: SessionBadStreamBlacklistStore,
+        fallbackRuntimeMinutes: Int?,
+        softCapMbps: Double,
+        maxDisplayHeight: Int,
+    ): List<EasyModeRankedCandidate> {
+        val playable = ArrayList<Pair<Int, Stream>>()
+        for (index in streams.indices) {
+            val stream = streams[index]
+            if (!isPlayableTarget(stream)) continue
+            if (blacklist.isBlacklisted(stream)) continue
+            playable.add(index to stream)
+        }
+        if (playable.isEmpty()) return emptyList()
+
+        val preferred = playable.filter { (_, stream) ->
+            val text = cardText(stream)
+            val explicitlyNotCached = stream.debridCacheStatus?.state == StreamDebridCacheState.NOT_CACHED ||
+                stream.clientResolve?.isCached == false
+            !CAM_TS_REGEX.containsMatchIn(text) && !explicitlyNotCached
+        }
+        val pool = if (preferred.isNotEmpty()) preferred else playable
+
+        val candidates = pool.map { (index, stream) ->
+            val text = cardText(stream)
+            val parsed = stream.clientResolve?.stream?.raw?.parsed
+            val bitrate = SmartSmoothStreamRanker.extractBitrateMbps(
+                stream = stream,
+                combinedText = text,
+                fallbackRuntimeMinutes = fallbackRuntimeMinutes,
+            )
+            val streamClass = when {
+                stream.isTorrent() -> EasyModeClass.CLASS_D_P2P_TORRENT
+                bitrate == null -> EasyModeClass.CLASS_B_UNKNOWN_HTTP
+                bitrate <= softCapMbps -> EasyModeClass.CLASS_A_SAFE_HTTP
+                else -> EasyModeClass.CLASS_C_HIGH_BITRATE_FALLBACK
+            }
+            val resolution = detectResolution(
+                text = text,
+                quality = stream.quality,
+                qualityValue = stream.qualityValue,
+                parsedResolution = parsed?.resolution,
+            )
+            EasyModeRankedCandidate(
+                stream = stream,
+                streamClass = streamClass,
+                resolution = resolution,
+                effectiveBitrateMbps = bitrate,
+                sourceQualityRank = detectSourceQualityRank(text),
+                isHls = isHlsUrl(stream.getStreamUrl()),
+                originalIndex = index,
+                isSafetyNetFallback = true,
+            )
+        }
+
+        return candidates.sortedWith(
+            Comparator { a, b ->
+                val aBucket = when {
+                    a.effectiveBitrateMbps != null && a.effectiveBitrateMbps <= softCapMbps -> 0
+                    a.effectiveBitrateMbps == null -> 1
+                    else -> 2
+                }
+                val bBucket = when {
+                    b.effectiveBitrateMbps != null && b.effectiveBitrateMbps <= softCapMbps -> 0
+                    b.effectiveBitrateMbps == null -> 1
+                    else -> 2
+                }
+                val bucketCmp = aBucket.compareTo(bBucket)
+                if (bucketCmp != 0) return@Comparator bucketCmp
+
+                if (a.effectiveBitrateMbps != null && b.effectiveBitrateMbps != null) {
+                    val brCmp = a.effectiveBitrateMbps.compareTo(b.effectiveBitrateMbps)
+                    if (brCmp != 0) return@Comparator brCmp
+                }
+
+                val aTorrent = if (a.stream.isTorrent()) 1 else 0
+                val bTorrent = if (b.stream.isTorrent()) 1 else 0
+                val torrentCmp = aTorrent.compareTo(bTorrent)
+                if (torrentCmp != 0) return@Comparator torrentCmp
+
+                val aFits = if (a.resolution in 1..maxDisplayHeight) 1 else 0
+                val bFits = if (b.resolution in 1..maxDisplayHeight) 1 else 0
+                val fitCmp = bFits.compareTo(aFits)
+                if (fitCmp != 0) return@Comparator fitCmp
+
+                val resCmp = b.resolution.compareTo(a.resolution)
+                if (resCmp != 0) return@Comparator resCmp
+
+                a.originalIndex.compareTo(b.originalIndex)
+            }
+        )
     }
 
     fun isHlsUrl(url: String?): Boolean {
