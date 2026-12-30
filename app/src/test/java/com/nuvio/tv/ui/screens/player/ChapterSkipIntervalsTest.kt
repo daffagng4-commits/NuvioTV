@@ -224,4 +224,48 @@ class ChapterSkipIntervalsTest {
         // (1440 - 1200) = 240s = exactly at MAX_DURATION limit
         assertEquals(durationMs / 1000.0, ending!!.endTime, 0.01)
     }
+
+    @Test
+    fun `anime OP and ED aliases including compact digits match`() {
+        listOf("OP", "OP 1", "OP1", "OP-2", "Opening Theme", "Opening Song").forEach { title ->
+            val chapters = chapters(0L to "Cold Open", 60_000L to title, 145_000L to "Part A")
+            val intervals = ChapterSkipIntervals.fromChapters(chapters, durationMs)
+            assertTrue("Expected intro for '$title'", intervals.any { it.type == "intro" && it.startTime == 60.0 })
+        }
+        listOf("ED", "ED 1", "ED1", "ED-2", "Ending Theme", "Ending Song").forEach { title ->
+            val chapters = chapters(0L to "Episode", 1_300_000L to title, 1_385_000L to "Coda")
+            val intervals = ChapterSkipIntervals.fromChapters(chapters, durationMs)
+            assertTrue("Expected outro for '$title'", intervals.any { it.type == "outro" && it.startTime == 1_300.0 })
+        }
+    }
+
+    @Test
+    fun `preview next episode next time pv and teaser produce outro interval`() {
+        listOf("Preview", "Next Episode", "Next Time", "PV", "Teaser", "Preview 2").forEach { title ->
+            val chapters = chapters(0L to "Episode", 1_380_000L to title)
+            val intervals = ChapterSkipIntervals.fromChapters(chapters, durationMs)
+            assertTrue("Expected outro for '$title'", intervals.any { it.type == "outro" && it.startTime == 1_380.0 })
+        }
+    }
+
+    @Test
+    fun `normal scene titles are not misclassified`() {
+        val chapters = chapters(
+            0L to "The Opening Door",
+            300_000L to "Part 1",
+            600_000L to "Chapter 2",
+            900_000L to "A Preview of Things to Come"
+        )
+        val intervals = ChapterSkipIntervals.fromChapters(chapters, durationMs)
+        assertTrue(intervals.isEmpty())
+    }
+
+    @Test
+    fun `quick skip 85s advances and clamps to video duration`() {
+        assertEquals(85_000L, computeQuickSkipTargetMs(0L, 1_440_000L))
+        assertEquals(175_000L, computeQuickSkipTargetMs(90_000L, 1_440_000L))
+        assertEquals(1_440_000L, computeQuickSkipTargetMs(1_400_000L, 1_440_000L))
+        assertEquals(85_000L, computeQuickSkipTargetMs(-5_000L, 1_440_000L))
+        assertEquals(100_000L, computeQuickSkipTargetMs(15_000L, 0L))
+    }
 }

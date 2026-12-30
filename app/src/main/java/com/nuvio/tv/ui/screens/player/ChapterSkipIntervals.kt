@@ -24,12 +24,22 @@ internal object ChapterSkipIntervals {
     private const val MAX_DURATION_SEC = 240.0 // 4 minutes max for OP/ED/recap
 
     // Strict: title must be essentially the label, optionally followed by a number.
-    // e.g. "OP", "OP 2", "Opening", "Opening Credits", but NOT "The Opening Scene".
-    private val OPENING_PATTERN = Regex("^\\s*(op(ening)?)(\\s*(credits|theme))?\\s*\\d*\\s*$", RegexOption.IGNORE_CASE)
-    private val ENDING_PATTERN = Regex("^\\s*(ed|ending)(\\s*(credits|theme))?\\s*\\d*\\s*$", RegexOption.IGNORE_CASE)
+    // e.g. "OP", "OP 1", "OP1", "OP-2", "Opening Theme", but NOT "The Opening Door".
+    private val OPENING_PATTERN = Regex(
+        "^\\s*(?:op(?:ening)?)(?:\\s*(?:credits|theme|song))?(?:[\\s#-]*\\d+)?\\s*$",
+        RegexOption.IGNORE_CASE
+    )
+    private val ENDING_PATTERN = Regex(
+        "^\\s*(?:ed|ending)(?:\\s*(?:credits|theme|song))?(?:[\\s#-]*\\d+)?\\s*$",
+        RegexOption.IGNORE_CASE
+    )
     private val CREDITS_PATTERN = Regex("^\\s*(end|closing)?\\s*credits\\s*$", RegexOption.IGNORE_CASE)
     private val RECAP_PATTERN = Regex("^\\s*(recap|previously(\\s+on.*)?)\\s*$", RegexOption.IGNORE_CASE)
     private val INTRO_PATTERN = Regex("^\\s*intro\\s*$", RegexOption.IGNORE_CASE)
+    private val PREVIEW_PATTERN = Regex(
+        "^\\s*(?:next\\s+(?:episode|time)(?:\\s+preview)?|episode\\s+preview|preview|pv|teaser)(?:[\\s#-]*\\d+)?\\s*$",
+        RegexOption.IGNORE_CASE
+    )
 
     private val POST_CREDITS_PATTERN = Regex("(post|mid|after)[\\s-]credits", RegexOption.IGNORE_CASE)
 
@@ -91,6 +101,7 @@ internal object ChapterSkipIntervals {
         if (CREDITS_PATTERN.matches(title)) return ChapterType.ENDING
         if (RECAP_PATTERN.matches(title)) return ChapterType.RECAP
         if (INTRO_PATTERN.matches(title)) return ChapterType.INTRO
+        if (PREVIEW_PATTERN.matches(title)) return ChapterType.PREVIEW
         return null
     }
 
@@ -99,6 +110,7 @@ internal object ChapterSkipIntervals {
         ENDING("outro"),
         RECAP("recap"),
         INTRO("intro"),
+        PREVIEW("outro"),
         POST_CREDITS("post-credits"),
     }
 
@@ -130,4 +142,16 @@ internal fun mergeSkipIntervals(
     val uncategorized = (chapterIntervals + apiIntervals)
         .filter { segmentCategory(it.type) == null }
     return chosen.values.toList() + uncategorized
+}
+
+internal const val QUICK_SKIP_ANIME_MS: Long = 85_000L
+
+internal fun computeQuickSkipTargetMs(
+    currentPositionMs: Long,
+    durationMs: Long,
+    deltaMs: Long = QUICK_SKIP_ANIME_MS,
+): Long {
+    val base = currentPositionMs.coerceAtLeast(0L)
+    val maxDuration = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+    return (base + deltaMs).coerceAtLeast(0L).coerceAtMost(maxDuration)
 }

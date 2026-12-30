@@ -2021,6 +2021,24 @@ fun PlayerRuntimeController.onEvent(
         PlayerEvent.OnSkipIntro -> {
             skipActiveInterval()
         }
+        PlayerEvent.OnQuickSkipAnime -> {
+            if (_playbackTimeline.value.isLive) return
+            pendingPreviewSeekPosition = null
+            val current = currentPlaybackPositionMs() ?: 0L
+            val duration = currentPlaybackDurationMs()
+            val requested = computeQuickSkipTargetMs(current, duration, QUICK_SKIP_ANIME_MS)
+            val target = if (isPartyControlLocked) ownSeekTarget(requested) ?: return else requested
+            seekPlaybackTo(target, SeekParameters.NEXT_SYNC)
+            notifySubtitleTranslationSeek(target)
+            updatePlaybackTimeline(currentPosition = target)
+            scheduleProgressSyncAfterSeek()
+            publishPartyPlayback(positionMs = target)
+            if (_uiState.value.showControls) {
+                showControlsTemporarily()
+            } else {
+                showSeekOverlayTemporarily()
+            }
+        }
         PlayerEvent.OnDismissSkipIntro -> {
             _uiState.update { it.copy(skipIntervalDismissed = true) }
         }
