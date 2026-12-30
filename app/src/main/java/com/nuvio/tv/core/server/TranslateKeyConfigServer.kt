@@ -39,22 +39,31 @@ class TranslateKeyConfigServer(
                 )
             }
             session.method == Method.POST && uri == "/api/key" -> handleSaveKey(session)
-            session.method == Method.POST && uri == "/api/key/clear" -> {
-                onKeyCleared()
-                newFixedLengthResponse(
-                    Response.Status.OK,
-                    "application/json; charset=utf-8",
-                    gson.toJson(
-                        mapOf(
-                            "status" to "cleared",
-                            "configured" to false,
-                            "mode" to SubtitleTranslateSettings.activeEngineModeLabel(false),
-                        ),
-                    ),
-                )
-            }
+            session.method == Method.POST && uri == "/api/key/clear" -> handleClearKey(session)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
         }
+    }
+
+    private fun handleClearKey(session: IHTTPSession): Response {
+        val contentLength = session.headers["content-length"]?.toLongOrNull() ?: 0L
+        if (contentLength > MAX_BODY_BYTES.toLong()) {
+            return errorResponse("Payload terlalu besar.")
+        }
+        if (contentLength > 0L) {
+            readUtf8Body(session, contentLength.toInt())
+        }
+        onKeyCleared()
+        return newFixedLengthResponse(
+            Response.Status.OK,
+            "application/json; charset=utf-8",
+            gson.toJson(
+                mapOf(
+                    "status" to "cleared",
+                    "configured" to false,
+                    "mode" to SubtitleTranslateSettings.activeEngineModeLabel(false),
+                ),
+            ),
+        )
     }
 
     private fun handleSaveKey(session: IHTTPSession): Response {
