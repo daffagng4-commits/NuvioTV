@@ -98,6 +98,7 @@ internal fun AudioSelectionOverlay(
     val centerMinusFocusRequester = remember { FocusRequester() }
     val centerPlusFocusRequester = remember { FocusRequester() }
     val nightModeFocusRequester = remember { FocusRequester() }
+    val soundPresetFocusRequester = remember { FocusRequester() }
     val persistFocusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val currentDelayMs = audioDelayMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)
@@ -229,6 +230,7 @@ internal fun AudioSelectionOverlay(
                         centerMinusFocusRequester = centerMinusFocusRequester,
                         centerPlusFocusRequester = centerPlusFocusRequester,
                         nightModeFocusRequester = nightModeFocusRequester,
+                    soundPresetFocusRequester = soundPresetFocusRequester,
                         persistFocusRequester = persistFocusRequester,
                         leftFocusRequester = tracksFocusRequester,
                         onAudioDelayChange = onAudioDelayChange,
@@ -408,6 +410,7 @@ private fun AudioControlsContent(
     centerMinusFocusRequester: FocusRequester,
     centerPlusFocusRequester: FocusRequester,
     nightModeFocusRequester: FocusRequester,
+    soundPresetFocusRequester: FocusRequester,
     persistFocusRequester: FocusRequester,
     leftFocusRequester: FocusRequester,
     onAudioDelayChange: (Int) -> Unit,
@@ -635,7 +638,7 @@ private fun AudioControlsContent(
                         .focusProperties {
                             left = persistLeftFocusRequester
                             up = persistUpFocusRequester
-                            down = persistFocusRequester
+                            down = if (isCenterMixAvailable) soundPresetFocusRequester else persistFocusRequester
                         },
                     colors = CardDefaults.colors(
                         containerColor = if (nightModeOn) NuvioTheme.colors.Secondary else Color.Transparent,
@@ -663,6 +666,62 @@ private fun AudioControlsContent(
                 }
             }
 
+            if (isNightModeAvailable && isCenterMixAvailable) {
+                val currentPreset = AudioSoundPreset.matchingPreset(nightMode, currentCenterMixDb)
+                val presetLabel = when (currentPreset) {
+                    AudioSoundPreset.NORMAL -> stringResource(R.string.audio_preset_normal)
+                    AudioSoundPreset.CLEAR_DIALOGUE -> stringResource(R.string.audio_preset_clear_dialogue)
+                    AudioSoundPreset.NIGHT_MODE -> stringResource(R.string.audio_preset_night_mode)
+                    null -> stringResource(R.string.audio_preset_custom)
+                }
+                Card(
+                    onClick = {
+                        val next = AudioSoundPreset.nextPreset(currentPreset)
+                        onNightModeChange(next.nightMode)
+                        onCenterMixLevelChange(next.centerMixLevelDb)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(soundPresetFocusRequester)
+                        .focusProperties {
+                            left = persistLeftFocusRequester
+                            up = nightModeFocusRequester
+                            down = persistFocusRequester
+                        },
+                    colors = CardDefaults.colors(
+                        containerColor = if (currentPreset != null && currentPreset != AudioSoundPreset.NORMAL) {
+                            NuvioTheme.colors.Secondary
+                        } else {
+                            Color.Transparent
+                        },
+                        focusedContainerColor = NuvioTheme.colors.FocusBackground
+                    ),
+                    shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+                    border = CardDefaults.border(
+                        border = Border(
+                            border = BorderStroke(NuvioTheme.spacing.xxs, Color.White.copy(alpha = 0.18f)),
+                            shape = RoundedCornerShape(NuvioTheme.radii.md)
+                        ),
+                        focusedBorder = Border(
+                            border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                            shape = RoundedCornerShape(NuvioTheme.radii.md)
+                        )
+                    ),
+                    scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+                ) {
+                    Text(
+                        text = stringResource(R.string.audio_sound_preset_chip, presetLabel),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (currentPreset != null && currentPreset != AudioSoundPreset.NORMAL) {
+                            NuvioTheme.colors.OnSecondary
+                        } else {
+                            Color.White
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
             Card(
                 onClick = { onPersistAmplificationChange(!persistAmplification) },
                 modifier = Modifier
@@ -678,7 +737,11 @@ private fun AudioControlsContent(
                     }
                     .focusProperties {
                         left = persistLeftFocusRequester
-                        up = if (isNightModeAvailable) nightModeFocusRequester else persistUpFocusRequester
+                        up = when {
+                            isNightModeAvailable && isCenterMixAvailable -> soundPresetFocusRequester
+                            isNightModeAvailable -> nightModeFocusRequester
+                            else -> persistUpFocusRequester
+                        }
                     },
                 colors = CardDefaults.colors(
                     containerColor = if (persistAmplification) NuvioTheme.colors.Secondary else Color.Transparent,

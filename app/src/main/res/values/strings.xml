@@ -3467,4 +3467,20 @@
     <string name="player_stream_failover_toast">Stream bermasalah, beralih ke sumber berikutnya...</string>
     <string name="player_quick_skip_85s">+85s</string>
     <string name="cd_quick_skip_85s">Skip forward 85 seconds (OP/ED)</string>
+    <string name="audio_sound_preset_title">Sound Preset (1-Click)</string>
+    <string name="audio_sound_preset_sub">Quickly switch Night Mode and Dialogue Boost</string>
+    <string name="audio_sound_preset_chip">Preset: %1$s</string>
+    <string name="audio_preset_normal">Normal</string>
+    <string name="audio_preset_normal_desc">Night Mode OFF, Center mix 0 dB</string>
+    <string name="audio_preset_clear_dialogue">Clear Dialogue</string>
+    <string name="audio_preset_clear_dialogue_desc">Night Mode Light, Center mix +4 dB</string>
+    <string name="audio_preset_night_mode">Night Mode</string>
+    <string name="audio_preset_night_mode_desc">Night Mode Strong, Center mix +2 dB</string>
+    <string name="audio_preset_custom">Custom</string>
+    <string name="audio_av_calibration_title">Kalibrasi Sinkronisasi Audio &amp; Gambar (Flash &amp; Beep)</string>
+    <string name="audio_av_calibration_row_sub">Sesuaikan delay audio per perangkat output dengan pulsa visual dan suara</string>
+    <string name="audio_av_calibration_subtitle">Output aktif: %1$s</string>
+    <string name="audio_av_calibration_hint">Gunakan D-pad Kiri/Kanan (±25 ms) hingga suara beep tepat bersamaan dengan kedipan FLASH.</string>
+    <string name="audio_av_calibration_reset">Reset (0 ms)</string>
+    <string name="audio_av_calibration_save">Simpan</string>
 </resources>

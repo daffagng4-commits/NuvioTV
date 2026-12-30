@@ -1,8 +1,10 @@
 package com.nuvio.tv.ui.screens.settings
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.plugin.PluginManager
+import com.nuvio.tv.data.local.AudioDelayRouteDataStore
 import com.nuvio.tv.data.local.DeviceLocalPlayerPreferences
 import com.nuvio.tv.data.local.LibassRenderScale
 import com.nuvio.tv.data.local.LibassRenderType
@@ -36,7 +38,11 @@ import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.data.local.VodCacheSizeMode
 import com.nuvio.tv.domain.model.enabledAddons
 import com.nuvio.tv.domain.repository.AddonRepository
+import com.nuvio.tv.ui.screens.player.AudioOutputRouteDetector
+import com.nuvio.tv.ui.screens.player.AudioSoundPreset
+import com.nuvio.tv.ui.screens.player.AvCalibrationPolicy
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -46,7 +52,9 @@ import javax.inject.Inject
 
 @HiltViewModel
 class PlaybackSettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val playerSettingsDataStore: PlayerSettingsDataStore,
+    private val audioDelayRouteDataStore: AudioDelayRouteDataStore,
     private val deviceLocalPlayerPreferences: DeviceLocalPlayerPreferences,
     private val trailerSettingsDataStore: TrailerSettingsDataStore,
     private val addonRepository: AddonRepository,
@@ -107,6 +115,29 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setAutoFailoverStreamEnabled(enabled: Boolean) {
         playerSettingsDataStore.setAutoFailoverStreamEnabled(enabled)
+    }
+
+    internal suspend fun applyAudioSoundPreset(preset: AudioSoundPreset) {
+        playerSettingsDataStore.setNightMode(preset.nightMode)
+        playerSettingsDataStore.setCenterMixLevelDb(preset.centerMixLevelDb)
+    }
+
+    suspend fun loadCurrentDeviceAudioDelay(): Pair<String, Int> {
+        val route = AudioOutputRouteDetector.detect(context)
+        val key = route?.key ?: "type:default|name:default"
+        val label = route?.label ?: "Default Output"
+        val delayMs = audioDelayRouteDataStore.loadDelayMs(key) ?: 0
+        return label to AvCalibrationPolicy.clampOffsetMs(delayMs)
+    }
+
+    suspend fun saveCurrentDeviceAudioDelay(delayMs: Int) {
+        val route = AudioOutputRouteDetector.detect(context)
+        val key = route?.key ?: "type:default|name:default"
+        val clamped = AvCalibrationPolicy.clampOffsetMs(delayMs)
+        audioDelayRouteDataStore.saveDelayMs(key, clamped)
+        if (clamped != 0) {
+            playerSettingsDataStore.setRememberAudioDelayPerDevice(true)
+        }
     }
 
     suspend fun setExternalPlayerForwardSubtitles(enabled: Boolean) {
