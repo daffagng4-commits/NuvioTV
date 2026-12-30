@@ -36,7 +36,12 @@ data class StreamScreenUiState(
     val autoPlayStream: Stream? = null,
     val autoPlayPlaybackInfo: StreamPlaybackInfo? = null,
     val error: String? = null,
-    val playbackErrorMessage: String? = null
+    val playbackErrorMessage: String? = null,
+    val smoothEnabledAddons: Set<String> = emptySet(),
+    val smoothSpeedMbps: Double? = null,
+    val isSmoothSpeedTesting: Boolean = false,
+    val smoothSpeedError: String? = null,
+    val streamSmoothAssessments: Map<String, StreamSmoothAssessment> = emptyMap(),
 ) {
     val isEpisode: Boolean get() = season != null && episode != null
 }
@@ -49,6 +54,8 @@ sealed class StreamScreenEvent {
     data object OnRetry : StreamScreenEvent()
     data object OnBackPress : StreamScreenEvent()
     data object OnResume : StreamScreenEvent()
+    data class OnToggleAddonSmoothMode(val addonName: String) : StreamScreenEvent()
+    data object OnRetestSmoothSpeed : StreamScreenEvent()
 }
 
 data class SharedStream(
