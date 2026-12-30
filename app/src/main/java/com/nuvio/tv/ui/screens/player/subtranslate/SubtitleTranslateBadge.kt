@@ -31,38 +31,28 @@ internal fun SubtitleTranslateBadge(
     val snapshot by SubtitleTranslateStatus.uiSnapshot.collectAsState()
     val state = snapshot?.takeIf { it.subtitleKey == subtitleKey && it.enabled }?.state ?: return
 
-    val (label, isWarning) = when (state) {
+    val (label, backgroundColor) = when (state) {
         SubtitleTranslateState.Idle -> return
         SubtitleTranslateState.DownloadingModel ->
-            stringResource(R.string.sub_translate_badge_downloading) to true
+            stringResource(R.string.sub_translate_badge_downloading) to Color(0xFFB45309)
         is SubtitleTranslateState.Translating -> when (state.engine) {
             TranslateEngineKind.GEMINI ->
-                stringResource(R.string.sub_translate_badge_gemini_progress, state.progressPct) to false
+                stringResource(R.string.sub_translate_badge_gemini_progress, state.progressPct) to Color(0xFF1D4ED8)
             TranslateEngineKind.ML_KIT ->
-                stringResource(R.string.sub_translate_badge_mlkit_progress, state.progressPct) to false
+                stringResource(R.string.sub_translate_badge_mlkit_progress, state.progressPct) to Color(0xFF1D4ED8)
         }
         is SubtitleTranslateState.Active -> when (state.engine) {
             TranslateEngineKind.GEMINI ->
-                stringResource(R.string.sub_translate_badge_gemini_active) to false
+                stringResource(R.string.sub_translate_badge_gemini_active) to Color(0xFF15803D)
             TranslateEngineKind.ML_KIT ->
-                stringResource(R.string.sub_translate_badge_mlkit_active) to false
+                stringResource(R.string.sub_translate_badge_mlkit_active) to Color(0xFF15803D)
         }
         is SubtitleTranslateState.FallbackToMlKit ->
-            stringResource(R.string.sub_translate_badge_mlkit_active) to true
+            stringResource(R.string.sub_translate_badge_mlkit_active) to Color(0xFFB45309)
         is SubtitleTranslateState.Unavailable ->
-            state.reason.take(28) to true
+            state.reason.take(28) to Color(0xFFB91C1C)
     }
-
-    val backgroundColor = if (isWarning) {
-        Color(0xFFFFB300).copy(alpha = 0.22f)
-    } else {
-        Color(0xFF3B82F6).copy(alpha = 0.26f)
-    }
-    val contentColor = if (isWarning) {
-        Color(0xFFFFE082)
-    } else {
-        Color(0xFFDBEAFE)
-    }
+    val contentColor = Color.White
 
     Row(
         modifier = Modifier

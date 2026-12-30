@@ -156,6 +156,7 @@ internal enum class AutoSyncToastKind {
     MPV_UNSUPPORTED,
     AUDIO_SYNC_OFF,
     NO_FIT,
+    SUBTITLE_UNAVAILABLE,
     AUDIO_SYNCED,
     AUDIO_NO_SIGNAL,
 }
@@ -167,7 +168,9 @@ internal object AutoSyncToastPolicy {
         audioSyncEnabled: Boolean,
         tookOverWithAudio: Boolean,
     ): AutoSyncToastKind? {
-        if (outcome == AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE) return null
+        if (outcome == AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE) {
+            return AutoSyncToastKind.SUBTITLE_UNAVAILABLE
+        }
         if (tookOverWithAudio) return AutoSyncToastKind.AUDIO_TAKEOVER
         if (engineIsMpv) {
             return if (outcome == AutoSyncAnalysisOutcome.NO_FIT) {

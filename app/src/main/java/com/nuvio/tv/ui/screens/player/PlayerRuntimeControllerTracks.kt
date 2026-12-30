@@ -1999,9 +1999,15 @@ private fun PlayerRuntimeController.selectStartupAddonSubtitleWithFailover(
                         it.copy(selectedSubtitleTrackIndex = fallbackInternal, selectedAddonSubtitle = null)
                     }
                 } else {
+                    val secondaryHandled = tryStartupSecondarySubtitleFallback(
+                        streamUrlAtStart = streamUrlAtStart,
+                        failedPrimaryUrl = subtitle.url,
+                        primaryLang = targetLanguage,
+                    )
                     Log.d(
                         PlayerRuntimeController.TAG,
-                        "AUTO_SUB failover: addon candidates exhausted for target=$targetLanguage, no internal dialogue fallback"
+                        "AUTO_SUB failover: addon candidates exhausted for target=$targetLanguage, " +
+                            "secondaryFallback=$secondaryHandled"
                     )
                 }
             }
@@ -2015,7 +2021,7 @@ private fun PlayerRuntimeController.selectStartupAddonSubtitleWithFailover(
     )
 }
 
-private fun PlayerRuntimeController.currentSubtitleStreamHint(): String =
+internal fun PlayerRuntimeController.currentSubtitleStreamHint(): String =
     listOfNotNull(
         currentFilename,
         _uiState.value.currentStreamName,

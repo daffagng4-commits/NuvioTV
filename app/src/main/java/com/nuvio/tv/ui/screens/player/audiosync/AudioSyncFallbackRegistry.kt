@@ -6,11 +6,12 @@ import com.nuvio.tv.ui.screens.player.autosync.AutoSyncAnalysisOutcome
 import java.util.WeakHashMap
 
 /**
- * Pure takeover predicate: Audio Sync takes over whenever container AutoSync fails to align
- * a usable subtitle (everything except [AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE]).
+ * Pure takeover predicate: Audio Sync takes over when AutoSync lacks a usable container
+ * reference or is inconclusive, never when the subtitle failed to load or is a confirmed NO_FIT.
  */
 internal fun shouldTakeOverWithAudio(outcome: AutoSyncAnalysisOutcome?): Boolean =
-    outcome != AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE
+    outcome != AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE &&
+        outcome != AutoSyncAnalysisOutcome.NO_FIT
 
 /**
  * Holds one [AudioSyncFallback] per [PlayerRuntimeController] in a synchronized [WeakHashMap]

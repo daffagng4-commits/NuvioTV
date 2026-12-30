@@ -30,13 +30,14 @@ class AudioSyncFallbackLifecycleTest {
     }
 
     @Test
-    fun shouldTakeOverWithAudio_rejectsOnlySubtitleUnavailable() {
+    fun shouldTakeOverWithAudio_rejectsSubtitleUnavailableAndNoFit() {
         assertFalse(shouldTakeOverWithAudio(AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE))
-        assertTrue(shouldTakeOverWithAudio(AutoSyncAnalysisOutcome.NO_FIT))
+        assertFalse(shouldTakeOverWithAudio(AutoSyncAnalysisOutcome.NO_FIT))
         assertTrue(shouldTakeOverWithAudio(AutoSyncAnalysisOutcome.INCONCLUSIVE))
         assertTrue(shouldTakeOverWithAudio(AutoSyncAnalysisOutcome.NO_SUBTITLE_TRACKS))
         assertTrue(shouldTakeOverWithAudio(AutoSyncAnalysisOutcome.NO_USABLE_REFERENCE))
         assertTrue(shouldTakeOverWithAudio(null))
+        assertEquals(90_000L, AudioSyncFallback.UNMATCHED_REPORT_MS)
     }
 
     @Test

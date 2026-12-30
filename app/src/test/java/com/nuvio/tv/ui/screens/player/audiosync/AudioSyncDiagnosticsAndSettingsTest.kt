@@ -147,7 +147,16 @@ class AudioSyncDiagnosticsAndSettingsTest {
             AutoSyncToastPolicy.decideFailureOrTakeoverToast(
                 outcome = AutoSyncAnalysisOutcome.NO_FIT,
                 engineIsMpv = false,
-                audioSyncEnabled = false,
+                audioSyncEnabled = true,
+                tookOverWithAudio = false,
+            ),
+        )
+        assertEquals(
+            AutoSyncToastKind.SUBTITLE_UNAVAILABLE,
+            AutoSyncToastPolicy.decideFailureOrTakeoverToast(
+                outcome = AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE,
+                engineIsMpv = false,
+                audioSyncEnabled = true,
                 tookOverWithAudio = false,
             ),
         )

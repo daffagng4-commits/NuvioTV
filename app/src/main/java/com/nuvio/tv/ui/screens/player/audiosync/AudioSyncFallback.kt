@@ -485,7 +485,7 @@ internal class AudioSyncFallback private constructor(
                         SyncLog.i("no audio match after ${unmatchedPlayedMs / 1_000}s of playback; still searching")
                         publishSnapshot(
                             url = current.url,
-                            extraNote = "belum cocok >${unmatchedPlayedMs / 60_000}m",
+                            extraNote = "belum cocok >${unmatchedPlayedMs / 1_000}s",
                             force = true,
                         )
                         SubtitleSyncStatus.publish(AudioSyncStatus.Failed)
@@ -606,7 +606,7 @@ internal class AudioSyncFallback private constructor(
         private const val CUES_WAIT_MS = 5_000L
         private const val CUES_POLL_MS = 50L
         private const val NO_SIGNAL_REPORT_MS = AUDIO_NO_SIGNAL_THRESHOLD_MS
-        private const val UNMATCHED_REPORT_MS = 5 * 60_000L
+        internal const val UNMATCHED_REPORT_MS = 90_000L
         private const val ENGINE_EXO_SIDECAR = "ExoPlayer"
         private const val ENGINE_EXO_LIBASS = "ExoPlayer+libass"
 

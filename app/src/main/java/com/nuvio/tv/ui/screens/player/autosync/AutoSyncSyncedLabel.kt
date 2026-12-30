@@ -46,6 +46,13 @@ internal object AutoSyncSyncedSubtitle {
     }
 }
 
+private enum class AutoSyncBadgeTone {
+    INFO,
+    SYNCED,
+    WARNING,
+    FAILURE,
+}
+
 /** Compact live AutoSync / Audio Sync badge for the selected add-on subtitle. */
 @Composable
 internal fun AutoSyncedChip(subtitleUrl: String, selected: Boolean) {
@@ -55,13 +62,11 @@ internal fun AutoSyncedChip(subtitleUrl: String, selected: Boolean) {
     val phase = snapshot?.takeIf { it.subtitleUrl == subtitleUrl }?.phase
 
     val label: String
-    val isWarning: Boolean
-    val isFailure: Boolean
+    val tone: AutoSyncBadgeTone
     when (phase) {
         SubtitleSyncPhase.CheckingRef -> {
             label = stringResource(R.string.audio_sync_badge_checking)
-            isWarning = false
-            isFailure = false
+            tone = AutoSyncBadgeTone.INFO
         }
         is SubtitleSyncPhase.SyncedByRef -> {
             label = if (!phase.sourceLabel.isNullOrBlank()) {
@@ -69,86 +74,72 @@ internal fun AutoSyncedChip(subtitleUrl: String, selected: Boolean) {
             } else {
                 stringResource(R.string.autosync_label_synced)
             }
-            isWarning = false
-            isFailure = false
+            tone = AutoSyncBadgeTone.SYNCED
         }
         is SubtitleSyncPhase.ManualSynced -> {
             label = phase.label
-            isWarning = false
-            isFailure = false
+            tone = AutoSyncBadgeTone.SYNCED
         }
         SubtitleSyncPhase.AudioListening -> {
             label = stringResource(R.string.audio_sync_badge_listening)
-            isWarning = false
-            isFailure = false
+            tone = AutoSyncBadgeTone.INFO
         }
         is SubtitleSyncPhase.AudioEstimated -> {
             label = stringResource(
                 R.string.audio_sync_badge_estimated,
                 SubtitleSyncDiagnosticsFormatter.formatOffsetMs(phase.offsetMs),
             )
-            isWarning = true
-            isFailure = false
+            tone = AutoSyncBadgeTone.WARNING
         }
         is SubtitleSyncPhase.AudioSynced -> {
             label = stringResource(
                 R.string.audio_sync_badge_synced,
                 SubtitleSyncDiagnosticsFormatter.formatOffsetMs(phase.offsetMs),
             )
-            isWarning = false
-            isFailure = false
+            tone = AutoSyncBadgeTone.SYNCED
         }
         is SubtitleSyncPhase.AudioAdjusted -> {
             label = stringResource(
                 R.string.audio_sync_badge_adjusted,
                 SubtitleSyncDiagnosticsFormatter.formatOffsetMs(phase.offsetMs),
             )
-            isWarning = false
-            isFailure = false
+            tone = AutoSyncBadgeTone.SYNCED
         }
         is SubtitleSyncPhase.AudioLiveOnly -> {
             label = stringResource(R.string.audio_sync_badge_live_only)
-            isWarning = true
-            isFailure = false
+            tone = AutoSyncBadgeTone.WARNING
         }
         is SubtitleSyncPhase.AudioNoSignal -> {
             label = stringResource(R.string.audio_sync_badge_no_signal)
-            isWarning = true
-            isFailure = false
+            tone = AutoSyncBadgeTone.WARNING
         }
         is SubtitleSyncPhase.Failed -> {
             label = stringResource(R.string.audio_sync_badge_failed)
-            isWarning = false
-            isFailure = true
+            tone = AutoSyncBadgeTone.FAILURE
         }
         is SubtitleSyncPhase.Unsupported -> {
             label = stringResource(R.string.audio_sync_badge_unsupported)
-            isWarning = true
-            isFailure = false
+            tone = AutoSyncBadgeTone.WARNING
         }
         SubtitleSyncPhase.Disabled -> {
             label = stringResource(R.string.audio_sync_badge_disabled)
-            isWarning = true
-            isFailure = false
+            tone = AutoSyncBadgeTone.WARNING
         }
         null -> {
             if (syncedUrl != subtitleUrl) return
             label = stringResource(R.string.autosync_label_synced)
-            isWarning = false
-            isFailure = false
+            tone = AutoSyncBadgeTone.SYNCED
         }
     }
 
-    val backgroundColor = when {
-        isFailure -> Color(0xFFE53935).copy(alpha = 0.24f)
-        isWarning -> Color(0xFFFFB300).copy(alpha = 0.22f)
-        else -> NuvioTheme.colors.OnSecondary.copy(alpha = 0.14f)
+    // Solid high-contrast colors stay readable on both white focused/selected cards and dark cards.
+    val backgroundColor = when (tone) {
+        AutoSyncBadgeTone.FAILURE -> Color(0xFFB91C1C)
+        AutoSyncBadgeTone.WARNING -> Color(0xFFB45309)
+        AutoSyncBadgeTone.SYNCED -> Color(0xFF15803D)
+        AutoSyncBadgeTone.INFO -> Color(0xFF1D4ED8)
     }
-    val contentColor = when {
-        isFailure -> Color(0xFFFFCDD2)
-        isWarning -> Color(0xFFFFE082)
-        else -> NuvioTheme.colors.OnSecondary.copy(alpha = 0.92f)
-    }
+    val contentColor = Color.White
 
     Row(
         modifier = Modifier
