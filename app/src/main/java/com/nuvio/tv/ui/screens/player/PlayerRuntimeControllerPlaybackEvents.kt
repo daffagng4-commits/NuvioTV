@@ -396,6 +396,15 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     if (playerDuration > lastKnownDuration) {
                         lastKnownDuration = playerDuration
                     }
+                    if (playerDuration > 0L && view.isPositionFromRequestedMedia()) {
+                        if (tryShortPlaceholderAutoFailover(playerDuration, trigger = "mpv_duration")) {
+                            delay(500)
+                            continue
+                        }
+                        if (playerDuration > SHORT_ERROR_VIDEO_MAX_DURATION_MS && firstFrameReady) {
+                            shortPlaceholderConsecutiveAttempts = 0
+                        }
+                    }
                     val displayPosition = pendingPreviewSeekPosition ?: pos
                     val playingForWatchClock = playingNow && !cacheBuffering
                     mpvDurationGrowth = LivePlaybackUiPolicy.nextDurationGrowth(

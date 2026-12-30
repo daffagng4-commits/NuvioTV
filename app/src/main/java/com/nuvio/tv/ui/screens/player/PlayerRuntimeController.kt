@@ -573,6 +573,9 @@ class PlayerRuntimeController(
     internal var autoFailoverStreamEnabled: Boolean = true
     internal var easyModeEnabled: Boolean = false
     internal var dvConversionEnabledForRanking: Boolean = false
+    internal var metaRuntimeMinutes: Int? = null
+    internal val shortPlaceholderTriggeredUrls: MutableSet<String> = mutableSetOf()
+    internal var shortPlaceholderConsecutiveAttempts: Int = 0
     internal val streamAutoFailoverSession = StreamAutoFailoverSession()
     internal var isAutoFailoverSwitchInProgress: Boolean = false
     internal var startupEngineFailoverTriggered: Boolean = false

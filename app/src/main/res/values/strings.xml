@@ -3509,4 +3509,5 @@
     <string name="player_error_switching_source">Switching Source…</string>
     <string name="player_error_choose_source_manual">Choose Source Manually</string>
     <string name="player_error_no_backup_source">No remaining backup sources available.</string>
+    <string name="player_error_short_placeholder_video">Source returned an error or unavailable placeholder video.</string>
 </resources>

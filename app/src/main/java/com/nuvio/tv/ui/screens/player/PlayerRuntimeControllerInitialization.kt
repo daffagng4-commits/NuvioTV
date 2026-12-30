@@ -1296,6 +1296,14 @@ internal fun PlayerRuntimeController.initializePlayer(
                         }
 
                         if (playbackState == Player.STATE_READY) {
+                            if (playerDuration > 0L && playerDuration != C.TIME_UNSET) {
+                                if (tryShortPlaceholderAutoFailover(playerDuration, trigger = "exo_ready")) {
+                                    return
+                                }
+                                if (playerDuration > SHORT_ERROR_VIDEO_MAX_DURATION_MS) {
+                                    shortPlaceholderConsecutiveAttempts = 0
+                                }
+                            }
                             if (pendingSeekTelemetryRequestedAtMs > 0L && pendingSeekTelemetryReadyAtMs <= 0L) {
                                 val latencyMs = (System.currentTimeMillis() - pendingSeekTelemetryRequestedAtMs).coerceAtLeast(0L)
                                 pendingSeekTelemetryReadyAtMs = System.currentTimeMillis()
@@ -1396,6 +1404,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                         }
 
                         if (playbackState == Player.STATE_ENDED) {
+                            val endedDuration = maxOf(playerDuration.coerceAtLeast(0L), lastKnownDuration)
+                            if (tryShortPlaceholderAutoFailover(endedDuration, trigger = "exo_ended")) {
+                                return
+                            }
                             // Re-persist diagnostics with the final rebuffer totals (the
                             // first-frame snapshot captured 0, since rebuffers accrue after).
                             Log.i(

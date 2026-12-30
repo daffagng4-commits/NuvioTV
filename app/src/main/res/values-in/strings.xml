@@ -2517,5 +2517,6 @@
     <string name="player_error_switching_source">Mengganti Sumber…</string>
     <string name="player_error_choose_source_manual">Pilih Sumber Manual</string>
     <string name="player_error_no_backup_source">Tidak ada sumber cadangan lain yang tersedia.</string>
+    <string name="player_error_short_placeholder_video">Sumber mengirim video error/tidak tersedia.</string>
 
 </resources>

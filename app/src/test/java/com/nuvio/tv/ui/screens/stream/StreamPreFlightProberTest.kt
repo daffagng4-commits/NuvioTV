@@ -235,4 +235,66 @@ class StreamPreFlightProberTest {
         assertEquals(4, (result as PreFlightProbeResult.NoHealthyCandidate).probesExecuted)
         assertEquals(4, server.requestCount)
     }
+
+    @Test
+    fun softTimeoutDoesNotBlacklistAndReturnsFirstTimedOutCandidateAsFallback() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Type", "video/x-matroska")
+                    .setHeader("Content-Range", "bytes 0-1023/4294967296")
+                    .setBody("x".repeat(1024))
+                    .setHeadersDelay(1_200L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+
+        val blacklist = SessionBadStreamBlacklistStore()
+        val prober = StreamPreFlightProber(
+            baseClient = OkHttpClient(),
+            blacklist = blacklist,
+            maxProbes = 2,
+            probeTimeoutMs = 500L,
+        )
+        val first = streamAt("SlowFirst4K", "/slow1.mkv")
+        val second = streamAt("SlowSecond", "/slow2.mkv")
+
+        val result = prober.selectFirstHealthy(
+            candidates = listOf(first, second),
+            device = device,
+            fallbackRuntimeMinutes = 120,
+            contentType = "movie",
+        )
+
+        assertTrue("All soft timeouts must fall back to Selected, not NoHealthyCandidate", result is PreFlightProbeResult.Selected)
+        val selected = result as PreFlightProbeResult.Selected
+        assertEquals("SlowFirst4K", selected.candidate.stream.name)
+        assertTrue(selected.usedFallbackCandidate)
+        assertFalse("Soft timeout must NOT blacklist first", blacklist.isBlacklisted(first.stream))
+        assertFalse("Soft timeout must NOT blacklist second", blacklist.isBlacklisted(second.stream))
+    }
+
+    @Test
+    fun smallFileRejectedForMovieEvenWhenRuntimeIsNull() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Type", "video/mp4")
+                .setHeader("Content-Range", "bytes 0-1023/${500L * 1024L}")
+                .setBody("x".repeat(1024)),
+        )
+
+        val blacklist = SessionBadStreamBlacklistStore()
+        val prober = StreamPreFlightProber(OkHttpClient(), blacklist = blacklist)
+        val placeholder = streamAt("ErrorVideo8s", "/error8s.mp4")
+
+        val result = prober.selectFirstHealthy(
+            candidates = listOf(placeholder),
+            device = device,
+            fallbackRuntimeMinutes = null,
+            contentType = "movie",
+        )
+
+        assertTrue(result is PreFlightProbeResult.NoHealthyCandidate)
+        assertTrue(blacklist.isBlacklisted(placeholder.stream))
+    }
 }

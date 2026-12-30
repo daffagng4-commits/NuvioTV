@@ -883,6 +883,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     stream: Stream
 ) {
     if (!isAutoFailoverSwitchInProgress) {
+        shortPlaceholderConsecutiveAttempts = 0
         cancelInitialBufferFailoverWatchdog()
         autoFailoverSwitchJob?.cancel()
         autoFailoverSwitchJob = null
@@ -1589,6 +1590,7 @@ internal fun PlayerRuntimeController.orderedFailoverCandidates(rawCandidates: Li
         com.nuvio.tv.ui.screens.stream.EasyModeStreamRanker.rankStreams(
             streams = merged,
             device = device,
+            fallbackRuntimeMinutes = metaRuntimeMinutes,
             blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
         )
     } else {
@@ -1602,11 +1604,16 @@ internal fun PlayerRuntimeController.orderedFailoverCandidates(rawCandidates: Li
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun PlayerRuntimeController.tryAutoFailoverToNextStream(
     reason: String,
+    bypassFirstFrameLock: Boolean = false,
     onExhausted: (() -> Unit)? = null,
 ): Boolean {
     if (isReleasingPlayer) return false
     if (autoFailoverSwitchJob?.isActive == true) return true
-    if (!streamAutoFailoverSession.canAttempt(autoFailoverStreamEnabled, hasRenderedFirstFrame)) return false
+    if (!bypassFirstFrameLock &&
+        !streamAutoFailoverSession.canAttempt(autoFailoverStreamEnabled, hasRenderedFirstFrame)
+    ) {
+        return false
+    }
 
     com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
         url = currentStreamUrl,
@@ -1615,17 +1622,44 @@ internal fun PlayerRuntimeController.tryAutoFailoverToNextStream(
         reason = reason,
     )
 
+    val device = if (bypassFirstFrameLock) {
+        com.nuvio.tv.ui.screens.stream.DeviceCapabilityInspector.inspect(
+            context = context,
+            dvConversionEnabled = dvConversionEnabledForRanking,
+        )
+    } else {
+        null
+    }
+
     val cachedCandidates = orderedFailoverCandidates(_uiState.value.sourceAllStreams)
     if (cachedCandidates.isNotEmpty()) {
-        val next = streamAutoFailoverSession.selectNextCandidate(
-            enabled = autoFailoverStreamEnabled,
-            hasRenderedFirstFrame = hasRenderedFirstFrame,
-            candidates = cachedCandidates,
-            currentUrl = currentStreamUrl,
-            blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
-        ) ?: return false
-        performAutoFailoverSwitch(next, reason)
-        return true
+        val next = if (bypassFirstFrameLock && device != null) {
+            ErrorOverlaySourceActionsPolicy.selectNextSourceForManualAutoSwitch(
+                candidates = combinedAvailableStreams(_uiState.value.sourceAllStreams),
+                currentUrl = currentStreamUrl,
+                currentInfoHash = currentInfoHash,
+                currentFileIdx = currentFileIdx,
+                blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
+                easyModeEnabled = easyModeEnabled,
+                device = device,
+                fallbackRuntimeMinutes = metaRuntimeMinutes,
+            )
+        } else {
+            streamAutoFailoverSession.selectNextCandidate(
+                enabled = autoFailoverStreamEnabled,
+                hasRenderedFirstFrame = hasRenderedFirstFrame,
+                candidates = cachedCandidates,
+                currentUrl = currentStreamUrl,
+                blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
+            )
+        }
+        if (next != null) {
+            performAutoFailoverSwitch(next, reason)
+            return true
+        }
+        if (_uiState.value.sourceAllStreams.isNotEmpty()) {
+            return false
+        }
     }
 
     val request = currentSourceStreamsRequest() ?: return false
@@ -1662,18 +1696,96 @@ internal fun PlayerRuntimeController.tryAutoFailoverToNextStream(
             _uiState.update { it.copy(sourceAllStreams = loaded) }
         }
         val rankedLoaded = orderedFailoverCandidates(loaded)
-        val next = streamAutoFailoverSession.selectNextCandidate(
-            enabled = autoFailoverStreamEnabled,
-            hasRenderedFirstFrame = hasRenderedFirstFrame,
-            candidates = rankedLoaded,
-            currentUrl = currentStreamUrl,
-            blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
-        )
+        val next = if (bypassFirstFrameLock && device != null) {
+            ErrorOverlaySourceActionsPolicy.selectNextSourceForManualAutoSwitch(
+                candidates = combinedAvailableStreams(loaded),
+                currentUrl = currentStreamUrl,
+                currentInfoHash = currentInfoHash,
+                currentFileIdx = currentFileIdx,
+                blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
+                easyModeEnabled = easyModeEnabled,
+                device = device,
+                fallbackRuntimeMinutes = metaRuntimeMinutes,
+            )
+        } else {
+            streamAutoFailoverSession.selectNextCandidate(
+                enabled = autoFailoverStreamEnabled,
+                hasRenderedFirstFrame = hasRenderedFirstFrame,
+                candidates = rankedLoaded,
+                currentUrl = currentStreamUrl,
+                blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
+            )
+        }
         if (next == null) {
             onExhausted?.invoke()
             return@launch
         }
         performAutoFailoverSwitch(next, reason)
+    }
+    return true
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun PlayerRuntimeController.tryShortPlaceholderAutoFailover(
+    durationMs: Long,
+    trigger: String,
+): Boolean {
+    if (isReleasingPlayer || isAutoFailoverSwitchInProgress) return false
+    if (_uiState.value.error != null) return false
+    val urlKey = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklistStore.normalizeUrlKey(currentStreamUrl)
+    val shouldFailover = ShortPlaceholderFailoverPolicy.shouldAutoFailoverShortClip(
+        durationMs = durationMs,
+        contentType = contentType,
+        expectedRuntimeMinutes = metaRuntimeMinutes,
+        isLive = _playbackTimeline.value.isLive,
+        alreadyTriggeredForUrl = urlKey != null && urlKey in shortPlaceholderTriggeredUrls,
+    )
+    if (!shouldFailover) return false
+
+    urlKey?.let { shortPlaceholderTriggeredUrls.add(it) }
+    com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+        url = currentStreamUrl,
+        infoHash = currentInfoHash,
+        fileIdx = currentFileIdx,
+        reason = "short_placeholder_video",
+    )
+    Log.w(
+        PlayerRuntimeController.TAG,
+        "SHORT_PLACEHOLDER_FAILOVER($trigger): durationMs=$durationMs " +
+            "attempt=${shortPlaceholderConsecutiveAttempts + 1}/$SHORT_PLACEHOLDER_MAX_CONSECUTIVE_ATTEMPTS"
+    )
+    runCatching { _exoPlayer?.pause() }
+    runCatching { mpvView?.setPaused(true) }
+
+    val publishExhausted: () -> Unit = {
+        val availability = computeErrorOverlaySourceAvailability()
+        cancelNextEpisodeAutoPlayOnFatalError()
+        _uiState.update {
+            it.copy(
+                error = context.getString(com.nuvio.tv.R.string.player_error_short_placeholder_video),
+                canAutoSwitchSourceOnError = availability.canAutoSwitch,
+                canChooseSourceManuallyOnError = availability.canChooseManually,
+                isSwitchingSourceFromError = false,
+                showLoadingOverlay = false,
+                isBuffering = false,
+                playbackEnded = false,
+                postPlayMode = null,
+            )
+        }
+    }
+
+    if (shortPlaceholderConsecutiveAttempts >= SHORT_PLACEHOLDER_MAX_CONSECUTIVE_ATTEMPTS) {
+        publishExhausted()
+        return true
+    }
+    shortPlaceholderConsecutiveAttempts += 1
+    val started = tryAutoFailoverToNextStream(
+        reason = "short_placeholder_video",
+        bypassFirstFrameLock = true,
+        onExhausted = publishExhausted,
+    )
+    if (!started) {
+        publishExhausted()
     }
     return true
 }
@@ -1729,6 +1841,7 @@ internal fun PlayerRuntimeController.computeErrorOverlaySourceAvailability(): Er
             blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
             easyModeEnabled = easyModeEnabled,
             device = device,
+            fallbackRuntimeMinutes = metaRuntimeMinutes,
         )
     } else {
         hasRequest
@@ -1744,6 +1857,7 @@ internal fun PlayerRuntimeController.computeErrorOverlaySourceAvailability(): Er
 internal fun PlayerRuntimeController.autoSwitchSourceFromError() {
     if (isReleasingPlayer) return
     if (autoFailoverSwitchJob?.isActive == true) return
+    shortPlaceholderConsecutiveAttempts = 0
     com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
         url = currentStreamUrl,
         infoHash = currentInfoHash,
@@ -1764,11 +1878,13 @@ internal fun PlayerRuntimeController.autoSwitchSourceFromError() {
             blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
             easyModeEnabled = easyModeEnabled,
             device = device,
+            fallbackRuntimeMinutes = metaRuntimeMinutes,
         )
         if (next != null) {
             _uiState.update { it.copy(error = null, isSwitchingSourceFromError = false) }
             performAutoFailoverSwitch(next, reason = "error_overlay_manual_auto")
-        } else {
+            return
+        } else if (_uiState.value.sourceAllStreams.isNotEmpty() || currentSourceStreamsRequest() == null) {
             _uiState.update {
                 it.copy(
                     canAutoSwitchSourceOnError = false,
@@ -1782,8 +1898,8 @@ internal fun PlayerRuntimeController.autoSwitchSourceFromError() {
                 delay(2_800L)
                 _uiState.update { state -> state.copy(showPlayerEngineSwitchInfo = false) }
             }
+            return
         }
-        return
     }
 
     val request = currentSourceStreamsRequest()
@@ -1838,6 +1954,7 @@ internal fun PlayerRuntimeController.autoSwitchSourceFromError() {
             blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
             easyModeEnabled = easyModeEnabled,
             device = device,
+            fallbackRuntimeMinutes = metaRuntimeMinutes,
         )
         if (next != null) {
             _uiState.update { it.copy(error = null, isSwitchingSourceFromError = false) }

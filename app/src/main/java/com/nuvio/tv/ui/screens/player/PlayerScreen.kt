@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -1640,6 +1641,7 @@ fun PlayerScreen(
                 onShowSubtitleDialog = { viewModel.onEvent(PlayerEvent.OnShowSubtitleOverlay) },
                 onShowSpeedDialog = { viewModel.onEvent(PlayerEvent.OnShowSpeedDialog) },
                 onQuickSkipAnime = { viewModel.onEvent(PlayerEvent.OnQuickSkipAnime) },
+                onAutoSwitchSource = { viewModel.onEvent(PlayerEvent.OnAutoSwitchSourceFromError) },
                 onToggleAspectRatio = {
                     Log.d("PlayerScreen", "onToggleAspectRatio called - dispatching event")
                     viewModel.onEvent(PlayerEvent.OnToggleAspectRatio)
@@ -2799,6 +2801,7 @@ private fun PlayerControlsOverlay(
     onShowSubtitleDialog: () -> Unit,
     onShowSpeedDialog: () -> Unit,
     onQuickSkipAnime: () -> Unit = {},
+    onAutoSwitchSource: () -> Unit = {},
     onToggleAspectRatio: () -> Unit,
     onSwitchPlayerEngine: () -> Unit,
     onReportPlaybackIssue: () -> Unit,
@@ -3220,8 +3223,22 @@ private fun PlayerControlsOverlay(
                     )
                 }
 
-                // Right side - Time display only
-                PlayerControlsTimeTextHost(viewModel = viewModel)
+                // Right side - Auto-switch source pill + Time display
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!isLivePlayback && !uiState.showMoreDialog) {
+                        AutoSwitchSourcePill(
+                            isSwitching = uiState.isSwitchingSourceFromError,
+                            onClick = onAutoSwitchSource,
+                            upFocusRequester = progressUpTarget,
+                            onDownKey = onHideControls,
+                            onFocused = onResetHideTimer
+                        )
+                    }
+                    PlayerControlsTimeTextHost(viewModel = viewModel)
+                }
             }
             }
         }
@@ -3484,6 +3501,97 @@ private fun ActiveSpeedPill(
                 ),
                 color = if (isFocused) Color.Black else Color.White,
                 maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun AutoSwitchSourcePill(
+    isSwitching: Boolean,
+    onClick: () -> Unit,
+    upFocusRequester: FocusRequester? = null,
+    onDownKey: (() -> Unit)? = null,
+    onFocused: (() -> Unit)? = null
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Card(
+        onClick = { if (!isSwitching) onClick() },
+        modifier = Modifier
+            .height(36.dp)
+            .then(
+                if (upFocusRequester != null) {
+                    Modifier.focusProperties { up = upFocusRequester }
+                } else {
+                    Modifier
+                }
+            )
+            .onPreviewKeyEvent { keyEvent ->
+                if (
+                    upFocusRequester != null &&
+                    keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP
+                ) {
+                    try {
+                        upFocusRequester.requestFocus()
+                    } catch (_: Exception) {}
+                    true
+                } else if (
+                    onDownKey != null &&
+                    keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                ) {
+                    onDownKey.invoke()
+                    true
+                } else {
+                    false
+                }
+            }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (it.isFocused) onFocused?.invoke()
+            },
+        colors = CardDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.18f),
+            focusedContainerColor = Color.White,
+            contentColor = Color.White,
+            focusedContentColor = Color.Black
+        ),
+        shape = CardDefaults.shape(shape = RoundedCornerShape(999.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isSwitching) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = if (isFocused) Color.Black else Color.White
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = if (isFocused) Color.Black else Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Text(
+                text = stringResource(
+                    if (isSwitching) R.string.player_error_switching_source
+                    else R.string.player_error_auto_switch_source
+                ),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = if (isFocused) Color.Black else Color.White,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

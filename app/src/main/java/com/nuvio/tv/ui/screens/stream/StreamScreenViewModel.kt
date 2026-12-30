@@ -763,10 +763,11 @@ class StreamScreenViewModel @Inject constructor(
                 val device = easyModeDeviceProfile ?: return false
                 if (resolvedAutoPlayTarget || autoPlayHandledForSession) return false
                 val allCandidateStreams = addonStreamGroups.flatMap { it.streams }
+                val effectiveRuntimeMinutes = _uiState.value.runtime ?: runtime
                 val ranked = EasyModeStreamRanker.rank(
                     streams = allCandidateStreams,
                     device = device,
-                    fallbackRuntimeMinutes = runtime,
+                    fallbackRuntimeMinutes = effectiveRuntimeMinutes,
                     blacklist = SessionBadStreamBlacklist.store,
                 )
                 if (!isFinalPass && !EasyModeStreamRanker.hasIdealEarlyPickCandidate(ranked, device)) {
@@ -788,7 +789,8 @@ class StreamScreenViewModel @Inject constructor(
                     val probeResult = prober.selectFirstHealthy(
                         candidates = ranked,
                         device = device,
-                        fallbackRuntimeMinutes = runtime,
+                        fallbackRuntimeMinutes = effectiveRuntimeMinutes,
+                        contentType = contentType,
                     )
                 ) {
                     is PreFlightProbeResult.Selected -> {

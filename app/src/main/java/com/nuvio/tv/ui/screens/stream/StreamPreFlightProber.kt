@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.stream
 
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -38,7 +40,7 @@ internal class StreamPreFlightProber(
     private val client: OkHttpClient = baseClient.newBuilder()
         .connectTimeout(probeTimeoutMs.coerceAtLeast(500L), TimeUnit.MILLISECONDS)
         .readTimeout(probeTimeoutMs.coerceAtLeast(500L), TimeUnit.MILLISECONDS)
-        .callTimeout((probeTimeoutMs + 200L).coerceAtLeast(700L), TimeUnit.MILLISECONDS)
+        .callTimeout((probeTimeoutMs + 500L).coerceAtLeast(1_000L), TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -52,6 +54,7 @@ internal class StreamPreFlightProber(
         candidates: List<EasyModeRankedCandidate>,
         device: DeviceCapabilityProfile,
         fallbackRuntimeMinutes: Int? = null,
+        contentType: String? = null,
         softCapMbps: Double = EASY_MODE_SOFT_CAP_MBPS,
     ): PreFlightProbeResult = withContext(Dispatchers.IO) {
         if (candidates.isEmpty()) {
@@ -64,6 +67,7 @@ internal class StreamPreFlightProber(
         var probesExecuted = 0
         var lastRejectionReason: String? = null
         var deferredFallback: DeferredFallback? = null
+        var firstSoftTimeoutCandidate: EasyModeRankedCandidate? = null
 
         for (i in candidates.indices) {
             val candidate = candidates[i]
@@ -80,6 +84,15 @@ internal class StreamPreFlightProber(
                         candidate = fallback.candidate,
                         probesExecuted = probesExecuted,
                         probedBitrateMbps = fallback.probedBitrateMbps,
+                        usedFallbackCandidate = true,
+                    )
+                }
+                val softFallback = firstSoftTimeoutCandidate
+                if (softFallback != null && candidate.streamClass == EasyModeClass.CLASS_D_P2P_TORRENT) {
+                    return@withContext PreFlightProbeResult.Selected(
+                        candidate = softFallback,
+                        probesExecuted = probesExecuted,
+                        probedBitrateMbps = softFallback.effectiveBitrateMbps,
                         usedFallbackCandidate = true,
                     )
                 }
@@ -112,6 +125,7 @@ internal class StreamPreFlightProber(
                 url = directUrl,
                 device = device,
                 fallbackRuntimeMinutes = fallbackRuntimeMinutes,
+                contentType = contentType,
                 softCapMbps = softCapMbps,
             )
 
@@ -144,6 +158,14 @@ internal class StreamPreFlightProber(
                         )
                     }
                 }
+                is SingleProbeOutcome.SoftTimeout -> {
+                    // Never blacklist transient timeouts; fall back to the first timed-out
+                    // candidate if no faster healthy source responds.
+                    if (firstSoftTimeoutCandidate == null) {
+                        firstSoftTimeoutCandidate = candidate
+                    }
+                    lastRejectionReason = outcome.reason
+                }
                 is SingleProbeOutcome.HwIncompatible -> {
                     lastRejectionReason = outcome.reason
                 }
@@ -155,15 +177,21 @@ internal class StreamPreFlightProber(
         }
 
         val fallback = deferredFallback
-        if (fallback != null) {
-            PreFlightProbeResult.Selected(
+        val softFallback = firstSoftTimeoutCandidate
+        when {
+            fallback != null -> PreFlightProbeResult.Selected(
                 candidate = fallback.candidate,
                 probesExecuted = probesExecuted,
                 probedBitrateMbps = fallback.probedBitrateMbps,
                 usedFallbackCandidate = true,
             )
-        } else {
-            PreFlightProbeResult.NoHealthyCandidate(
+            softFallback != null -> PreFlightProbeResult.Selected(
+                candidate = softFallback,
+                probesExecuted = probesExecuted,
+                probedBitrateMbps = softFallback.effectiveBitrateMbps,
+                usedFallbackCandidate = true,
+            )
+            else -> PreFlightProbeResult.NoHealthyCandidate(
                 probesExecuted = probesExecuted,
                 lastRejectionReason = lastRejectionReason,
             )
@@ -173,6 +201,7 @@ internal class StreamPreFlightProber(
     private sealed interface SingleProbeOutcome {
         data class Healthy(val probedBitrateMbps: Double?) : SingleProbeOutcome
         data class OverSoftCapFallback(val probedBitrateMbps: Double) : SingleProbeOutcome
+        data class SoftTimeout(val reason: String) : SingleProbeOutcome
         data class HwIncompatible(val reason: String) : SingleProbeOutcome
         data class Rejected(val reason: String) : SingleProbeOutcome
     }
@@ -182,6 +211,7 @@ internal class StreamPreFlightProber(
         url: String,
         device: DeviceCapabilityProfile,
         fallbackRuntimeMinutes: Int?,
+        contentType: String?,
         softCapMbps: Double,
     ): SingleProbeOutcome {
         val requestBuilder = Request.Builder()
@@ -209,8 +239,8 @@ internal class StreamPreFlightProber(
                 return SingleProbeOutcome.Rejected("http_$code")
             }
 
-            val contentType = response.header("Content-Type")?.lowercase(Locale.US).orEmpty()
-            val mediaType = contentType.substringBefore(';').trim()
+            val contentTypeHeader = response.header("Content-Type")?.lowercase(Locale.US).orEmpty()
+            val mediaType = contentTypeHeader.substringBefore(';').trim()
             if (mediaType == "text/html" ||
                 mediaType == "application/json" ||
                 mediaType == "application/problem+json"
@@ -228,7 +258,7 @@ internal class StreamPreFlightProber(
             val finalUrl = response.request.url.toString()
             val isHls = candidate.isHls ||
                 EasyModeStreamRanker.isHlsUrl(finalUrl) ||
-                contentType.contains("mpegurl")
+                contentTypeHeader.contains("mpegurl")
 
             if (isHls) {
                 return if (prefixText.startsWith("#EXTM3U")) {
@@ -244,9 +274,12 @@ internal class StreamPreFlightProber(
             }
 
             val totalBytes = parseTotalBytes(response, code)
+            val normalizedContentType = contentType?.trim()?.lowercase(Locale.US)
+            val enforceSmallFileCheck = (fallbackRuntimeMinutes ?: 0) >= MIN_DURATION_FOR_SMALL_FILE_REJECT_MINUTES ||
+                (fallbackRuntimeMinutes == null && normalizedContentType in FEATURE_CONTENT_TYPES)
             if (totalBytes != null &&
                 totalBytes < minNonHlsBytes &&
-                (fallbackRuntimeMinutes ?: 0) >= MIN_DURATION_FOR_SMALL_FILE_REJECT_MINUTES
+                enforceSmallFileCheck
             ) {
                 return SingleProbeOutcome.Rejected("placeholder_small_file_$totalBytes")
             }
@@ -270,8 +303,19 @@ internal class StreamPreFlightProber(
         } catch (e: CancellationException) {
             call.cancel()
             throw e
+        } catch (e: SocketTimeoutException) {
+            SingleProbeOutcome.SoftTimeout("soft_timeout_${e.javaClass.simpleName}")
+        } catch (e: InterruptedIOException) {
+            SingleProbeOutcome.SoftTimeout("soft_timeout_${e.javaClass.simpleName}")
         } catch (e: IOException) {
-            SingleProbeOutcome.Rejected("io_${e.javaClass.simpleName}")
+            val isTimeout = e.cause is SocketTimeoutException ||
+                e.cause is InterruptedIOException ||
+                e.message?.contains("timeout", ignoreCase = true) == true
+            if (isTimeout) {
+                SingleProbeOutcome.SoftTimeout("soft_timeout_${e.javaClass.simpleName}")
+            } else {
+                SingleProbeOutcome.Rejected("io_${e.javaClass.simpleName}")
+            }
         } catch (e: Exception) {
             SingleProbeOutcome.Rejected("err_${e.javaClass.simpleName}")
         } finally {
@@ -313,9 +357,10 @@ internal class StreamPreFlightProber(
         const val DEFAULT_MAX_PROBES = 4
         const val MIN_NON_HLS_BYTES = 15L * 1024L * 1024L
         const val MIN_DURATION_FOR_SMALL_FILE_REJECT_MINUTES = 20
-        const val PROBE_TIMEOUT_MS = 1_800L
+        const val PROBE_TIMEOUT_MS = 4_000L
         const val PREFIX_READ_BYTES = 1024
 
+        private val FEATURE_CONTENT_TYPES = setOf("movie", "series", "tv")
         private val CONTENT_RANGE_TOTAL_REGEX = Regex("""bytes\s+\d+-\d+/(\d+)""", RegexOption.IGNORE_CASE)
     }
 }
