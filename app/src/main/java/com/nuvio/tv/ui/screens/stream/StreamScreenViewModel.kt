@@ -72,10 +72,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 import javax.inject.Inject
 
 private const val TAG = "StreamScreenViewModel"
 private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 60_000L
+private const val EASY_MODE_EARLY_PICK_WINDOW_MS = 2_500L
 private const val STREAM_FILTER_PAGE_SIZE = 100
 
 @HiltViewModel
@@ -103,6 +105,7 @@ class StreamScreenViewModel @Inject constructor(
     private val torrentService: TorrentService,
     private val serverStreams: ServerStreams,
     private val serverPlayback: ServerPlayback,
+    private val okHttpClient: OkHttpClient,
     party: com.nuvio.tv.core.party.PartyRepository,
     profileManager: com.nuvio.tv.core.profile.ProfileManager,
     savedStateHandle: SavedStateHandle
@@ -399,6 +402,21 @@ class StreamScreenViewModel @Inject constructor(
         return streamAutoPlayMode != StreamAutoPlayMode.MANUAL
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun resolveEasyModeDeviceProfile(playerSettings: PlayerSettings): DeviceCapabilityProfile {
+        val dvConversionEnabled = playerSettings.dv7HandlingMode != com.nuvio.tv.data.local.Dv7HandlingMode.OFF
+        val profile = DeviceCapabilityInspector.inspect(context, dvConversionEnabled)
+        cachedSmoothDeviceProfile = profile
+        return profile
+    }
+
+    private fun buildEasyModeRequestKey(): String = EasyModeRankedStreamsHolder.buildKey(
+        type = contentType,
+        videoId = videoId,
+        season = season,
+        episode = episode,
+    )
+
     private fun loadStreams(forceRefresh: Boolean = false) {
         streamRepository.setLocalPluginSearchPaused(false)
         streamLoadScope?.cancel()
@@ -415,12 +433,13 @@ class StreamScreenViewModel @Inject constructor(
         streamLoadJob = newScope.launch {
             streamLoadCompleted = false
             val playerSettings = playerSettingsDataStore.playerSettings.first()
+            val isEasyMode = playerSettings.easyModeEnabled
             if (manualSelection) {
                 directAutoPlayModeInitializedForSession = true
                 directAutoPlayFlowEnabledForSession = false
                 autoPlayHandledForSession = true
             } else if (!directAutoPlayModeInitializedForSession) {
-                directAutoPlayFlowEnabledForSession = shouldUseDirectAutoPlayFlow(
+                directAutoPlayFlowEnabledForSession = isEasyMode || shouldUseDirectAutoPlayFlow(
                     playerPreference = playerSettings.playerPreference,
                     streamAutoPlayMode = playerSettings.streamAutoPlayMode
                 )
@@ -439,6 +458,7 @@ class StreamScreenViewModel @Inject constructor(
             }
 
             if (
+                !isEasyMode &&
                 playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
                 !StreamAutoPlayPolicy.isRegexSelectionConfigured(playerSettings.streamAutoPlayRegex)
             ) {
@@ -447,6 +467,7 @@ class StreamScreenViewModel @Inject constructor(
             }
 
             val directFlowActive = directAutoPlayFlowEnabledForSession
+            val easyModeDeviceProfile = if (isEasyMode) resolveEasyModeDeviceProfile(playerSettings) else null
             var resolvedAutoPlayTarget = false
 
             if (directFlowActive) {
@@ -473,7 +494,9 @@ class StreamScreenViewModel @Inject constructor(
                     contentKey = streamCacheKey,
                     maxAgeMs = playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
                 )
-                if (cached != null) {
+                if (cached != null &&
+                    (!isEasyMode || !SessionBadStreamBlacklist.isBlacklistedUrl(cached.url, cached.infoHash, cached.fileIdx))
+                ) {
                     autoPlayHandledForSession = true
                     resolvedAutoPlayTarget = true
                     val isCachedTorrent = cached.infoHash != null && cached.url.isNullOrBlank()
@@ -644,8 +667,10 @@ class StreamScreenViewModel @Inject constructor(
                 // configured timeout has elapsed. This gives slower addons a
                 // chance to return higher-quality streams before the selector
                 // picks from whatever is available.
-                val shouldAutoSelect = !autoPlayHandledForSession && !resolvedAutoPlayTarget && isAllLoaded
-                val selectedAutoPlayStream = if (earlyBingeGroupMatch != null) {
+                val shouldAutoSelect = !isEasyMode && !autoPlayHandledForSession && !resolvedAutoPlayTarget && isAllLoaded
+                val selectedAutoPlayStream = if (isEasyMode) {
+                    null
+                } else if (earlyBingeGroupMatch != null) {
                     earlyBingeGroupMatch
                 } else if (!shouldAutoSelect) {
                     null
@@ -716,6 +741,76 @@ class StreamScreenViewModel @Inject constructor(
                 scheduleStreamBadgePresentation(mergedAddonStreams)
             }
 
+            suspend fun runEasyModeSelectionPass(
+                addonStreamGroups: List<AddonStreams>,
+                isFinalPass: Boolean,
+            ): Boolean {
+                val device = easyModeDeviceProfile ?: return false
+                if (resolvedAutoPlayTarget || autoPlayHandledForSession) return false
+                val allCandidateStreams = addonStreamGroups.flatMap { it.streams }
+                val ranked = EasyModeStreamRanker.rank(
+                    streams = allCandidateStreams,
+                    device = device,
+                    fallbackRuntimeMinutes = runtime,
+                    blacklist = SessionBadStreamBlacklist.store,
+                )
+                if (!isFinalPass && ranked.none { it.streamClass == EasyModeClass.CLASS_A_SAFE_HTTP }) {
+                    return false
+                }
+                if (ranked.isNotEmpty() && playerSettings.showPlayerLoadingStatus) {
+                    updateUiStateIfChanged {
+                        it.copy(
+                            directAutoPlayMessage = context.getString(R.string.stream_easy_mode_checking_source),
+                            showDirectAutoPlayOverlay = true,
+                        )
+                    }
+                }
+                val prober = StreamPreFlightProber(
+                    baseClient = okHttpClient,
+                    blacklist = SessionBadStreamBlacklist.store,
+                )
+                return when (
+                    val probeResult = prober.selectFirstHealthy(
+                        candidates = ranked,
+                        device = device,
+                        fallbackRuntimeMinutes = runtime,
+                    )
+                ) {
+                    is PreFlightProbeResult.Selected -> {
+                        EasyModeRankedStreamsHolder.set(
+                            key = buildEasyModeRequestKey(),
+                            streams = ranked.map { it.stream },
+                        )
+                        resolvedAutoPlayTarget = true
+                        updateUiStateIfChanged {
+                            it.copy(
+                                autoPlayStream = probeResult.candidate.stream,
+                                showDirectAutoPlayOverlay = true,
+                                directAutoPlayMessage = null,
+                            )
+                        }
+                        true
+                    }
+                    is PreFlightProbeResult.NoHealthyCandidate -> {
+                        if (isFinalPass) {
+                            autoPlayHandledForSession = true
+                            directAutoPlayFlowEnabledForSession = false
+                            updateUiStateIfChanged {
+                                it.copy(
+                                    isLoading = false,
+                                    isDirectAutoPlayFlow = false,
+                                    showDirectAutoPlayOverlay = false,
+                                    directAutoPlayMessage = null,
+                                    playbackErrorMessage = context.getString(R.string.stream_easy_mode_no_healthy_fallback),
+                                )
+                            }
+                            externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
+                        }
+                        false
+                    }
+                }
+            }
+
             if (shouldAttemptEmbeddedMetaStreamLookup()) {
                 getEmbeddedStreamsFromMeta()?.let { embeddedAddonStreams ->
                     Log.d(
@@ -724,7 +819,9 @@ class StreamScreenViewModel @Inject constructor(
                     )
                     applySuccess(listOf(embeddedAddonStreams), isAllLoaded = true)
                     updateSourceChipsForEmbedded(embeddedAddonStreams.addonName)
-                    if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
+                    if (isEasyMode && directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
+                        runEasyModeSelectionPass(listOf(embeddedAddonStreams), isFinalPass = true)
+                    } else if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
                         directAutoPlayFlowEnabledForSession = false
                         updateUiStateIfChanged {
                             it.copy(
@@ -755,6 +852,8 @@ class StreamScreenViewModel @Inject constructor(
             var autoSelectTriggered = false
             var timeoutElapsed = false
             var debridPreparationLaunched = false
+            var easyModeEarlyPickTimerJob: Job? = null
+            var easyModeProbeJob: Job? = null
             val isUnlimitedTimeout = playerSettings.streamAutoPlayTimeoutSeconds == PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
 
             fun launchDirectDebridPreparationIfNeeded(streamGroups: List<AddonStreams>) {
@@ -825,7 +924,29 @@ class StreamScreenViewModel @Inject constructor(
                             applySuccess(result.data, isAllLoaded = false)
                             launchDirectDebridPreparationIfNeeded(result.data)
 
-                            if (autoSelectTriggered || resolvedAutoPlayTarget || autoPlayHandledForSession) {
+                            if (isEasyMode && directFlowActive) {
+                                if (!resolvedAutoPlayTarget &&
+                                    !autoPlayHandledForSession &&
+                                    easyModeEarlyPickTimerJob == null &&
+                                    result.data.any { it.streams.isNotEmpty() }
+                                ) {
+                                    easyModeEarlyPickTimerJob = launch {
+                                        delay(EASY_MODE_EARLY_PICK_WINDOW_MS)
+                                        if (!resolvedAutoPlayTarget &&
+                                            !autoPlayHandledForSession &&
+                                            easyModeProbeJob?.isActive != true
+                                        ) {
+                                            lastSuccessData?.let { snapshot ->
+                                                easyModeProbeJob = launch {
+                                                    if (runEasyModeSelectionPass(snapshot, isFinalPass = false)) {
+                                                        autoSelectTriggered = true
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (autoSelectTriggered || resolvedAutoPlayTarget || autoPlayHandledForSession) {
                                 // Already resolved — nothing more to do.
                             } else if (timeoutElapsed) {
                                 // Timeout elapsed: run full auto-select (binge
@@ -918,7 +1039,12 @@ class StreamScreenViewModel @Inject constructor(
                     }
                 }
                 // All addons finished — run auto-select if not yet triggered
-                if (!autoSelectTriggered) {
+                easyModeEarlyPickTimerJob?.cancel()
+                easyModeProbeJob?.join()
+                if (isEasyMode && directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget && !autoPlayHandledForSession) {
+                    autoSelectTriggered = true
+                    runEasyModeSelectionPass(lastSuccessData.orEmpty(), isFinalPass = true)
+                } else if (!autoSelectTriggered) {
                     autoSelectTriggered = true
                     lastSuccessData?.let { applySuccess(it, isAllLoaded = true) }
                 }
@@ -948,42 +1074,44 @@ class StreamScreenViewModel @Inject constructor(
             // - unlimited: check each addon response as it arrives; if a match
             //   is found use it immediately; otherwise keep waiting until all
             //   addons finish or the hard timeout (60s) forces a fallback.
-            val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
-            if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
-                delay(timeoutMs)
-            }
-            timeoutElapsed = true
-            val directDebridLoadedByTimeout = !directDebridAvailable ||
-                lastSuccessData?.any { it.addonName in directDebridSourceNames } == true
-            if (!autoSelectTriggered && lastSuccessData != null && directDebridLoadedByTimeout) {
-                applySuccess(lastSuccessData, isAllLoaded = true)
-                if (resolvedAutoPlayTarget) {
-                    autoSelectTriggered = true
+            if (!isEasyMode) {
+                val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
+                if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
+                    delay(timeoutMs)
                 }
-            }
-
-            // For instant/bounded timeout: if streams arrived but no auto-play
-            // target was resolved, tear down the overlay immediately so the
-            // user sees the stream picker.
-            // For unlimited: keep the overlay — we continue checking as more
-            // addons respond until the hard timeout below.
-            if (directFlowActive && !resolvedAutoPlayTarget && lastSuccessData != null && !isUnlimitedTimeout) {
-                // If torrents are still pending cache check, the next emission
-                // will carry the result — don't tear down yet.
-                val hasCheckingTorrents = lastSuccessData?.any { group ->
-                    group.streams.any { s ->
-                        s.isTorrent() && s.debridCacheStatus?.state == com.nuvio.tv.domain.model.StreamDebridCacheState.CHECKING
+                timeoutElapsed = true
+                val directDebridLoadedByTimeout = !directDebridAvailable ||
+                    lastSuccessData?.any { it.addonName in directDebridSourceNames } == true
+                if (!autoSelectTriggered && lastSuccessData != null && directDebridLoadedByTimeout) {
+                    applySuccess(lastSuccessData, isAllLoaded = true)
+                    if (resolvedAutoPlayTarget) {
+                        autoSelectTriggered = true
                     }
-                } == true
-                if (!hasCheckingTorrents) {
-                    autoPlayHandledForSession = true
-                    directAutoPlayFlowEnabledForSession = false
-                    updateUiStateIfChanged {
-                        it.copy(
-                            isDirectAutoPlayFlow = false,
-                            showDirectAutoPlayOverlay = false,
-                            directAutoPlayMessage = null
-                        )
+                }
+
+                // For instant/bounded timeout: if streams arrived but no auto-play
+                // target was resolved, tear down the overlay immediately so the
+                // user sees the stream picker.
+                // For unlimited: keep the overlay — we continue checking as more
+                // addons respond until the hard timeout below.
+                if (directFlowActive && !resolvedAutoPlayTarget && lastSuccessData != null && !isUnlimitedTimeout) {
+                    // If torrents are still pending cache check, the next emission
+                    // will carry the result — don't tear down yet.
+                    val hasCheckingTorrents = lastSuccessData?.any { group ->
+                        group.streams.any { s ->
+                            s.isTorrent() && s.debridCacheStatus?.state == com.nuvio.tv.domain.model.StreamDebridCacheState.CHECKING
+                        }
+                    } == true
+                    if (!hasCheckingTorrents) {
+                        autoPlayHandledForSession = true
+                        directAutoPlayFlowEnabledForSession = false
+                        updateUiStateIfChanged {
+                            it.copy(
+                                isDirectAutoPlayFlow = false,
+                                showDirectAutoPlayOverlay = false,
+                                directAutoPlayMessage = null
+                            )
+                        }
                     }
                 }
             }

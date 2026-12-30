@@ -69,6 +69,7 @@ object LocalBackupSerializer {
                 audioSyncFallbackEnabled = section.audioSyncFallbackEnabled,
                 audioSyncSamplingMode = section.audioSyncSamplingMode?.takeIf { it in ALLOWED_SAMPLING_MODES },
                 autoFailoverStreamEnabled = section.autoFailoverStreamEnabled,
+                easyModeEnabled = section.easyModeEnabled,
             )
         }
 

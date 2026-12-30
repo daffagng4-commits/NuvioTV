@@ -202,6 +202,7 @@ class LocalBackupViewModel @Inject constructor(
                 audioSyncFallbackEnabled = AudioSyncSettings.fallbackEnabled.value,
                 audioSyncSamplingMode = AudioSyncSettings.samplingMode.value.name,
                 autoFailoverStreamEnabled = player.autoFailoverStreamEnabled,
+                easyModeEnabled = player.easyModeEnabled,
             ),
             layoutAndTheme = LayoutThemeBackupSection(
                 homeLayout = homeLayout.name,
@@ -261,6 +262,9 @@ class LocalBackupViewModel @Inject constructor(
             }
             player.autoFailoverStreamEnabled?.let {
                 playerSettingsDataStore.setAutoFailoverStreamEnabled(it)
+            }
+            player.easyModeEnabled?.let {
+                playerSettingsDataStore.setEasyModeEnabled(it)
             }
         }
 

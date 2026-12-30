@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklistStore
 import java.util.Locale
 
 internal const val MAX_STREAM_FAILOVER_ATTEMPTS = 3
@@ -95,6 +96,7 @@ internal class StreamAutoFailoverSession(
         hasRenderedFirstFrame: Boolean,
         candidates: List<Stream>,
         currentUrl: String? = null,
+        blacklist: SessionBadStreamBlacklistStore? = null,
     ): Stream? {
         if (!canAttempt(enabled, hasRenderedFirstFrame)) return null
         StreamAutoFailoverPolicy.normalizeUrlKey(currentUrl)?.let {
@@ -102,7 +104,8 @@ internal class StreamAutoFailoverSession(
         }
         val next = candidates.firstOrNull { stream ->
             StreamAutoFailoverPolicy.isPlayableCandidate(stream) &&
-                StreamAutoFailoverPolicy.failoverKey(stream) !in attemptedKeys
+                StreamAutoFailoverPolicy.failoverKey(stream) !in attemptedKeys &&
+                (blacklist == null || !blacklist.isBlacklisted(stream))
         } ?: return null
         attemptedKeys.add(StreamAutoFailoverPolicy.failoverKey(next))
         attemptsUsed += 1

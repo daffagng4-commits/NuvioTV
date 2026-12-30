@@ -38,6 +38,7 @@ data class PlayerBackupSection(
     val audioSyncFallbackEnabled: Boolean? = null,
     val audioSyncSamplingMode: String? = null,
     val autoFailoverStreamEnabled: Boolean? = null,
+    val easyModeEnabled: Boolean? = null,
 )
 
 data class LayoutThemeBackupSection(

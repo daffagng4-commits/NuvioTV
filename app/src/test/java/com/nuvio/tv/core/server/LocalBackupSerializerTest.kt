@@ -38,6 +38,7 @@ class LocalBackupSerializerTest {
             audioSyncFallbackEnabled = true,
             audioSyncSamplingMode = "LOW",
             autoFailoverStreamEnabled = false,
+            easyModeEnabled = true,
         ),
         layoutAndTheme = LayoutThemeBackupSection(
             homeLayout = "MODERN",
@@ -75,6 +76,7 @@ class LocalBackupSerializerTest {
         assertEquals("EXOPLAYER", valid.payload.player?.internalPlayerEngine)
         assertEquals("LOW", valid.payload.player?.audioSyncSamplingMode)
         assertEquals(false, valid.payload.player?.autoFailoverStreamEnabled)
+        assertEquals(true, valid.payload.player?.easyModeEnabled)
         assertEquals("WHITE", valid.payload.layoutAndTheme?.appTheme)
     }
 
@@ -106,6 +108,22 @@ class LocalBackupSerializerTest {
         assertFalse(valid.summary.hasPlayerSection)
         assertFalse(valid.summary.hasLayoutThemeSection)
         assertEquals(1, valid.summary.addonCount)
+    }
+
+    @Test
+    fun legacyBackupWithoutEasyModeRemainsValid() {
+        val json = """
+            {
+              "schemaVersion": 1,
+              "player": {
+                "internalPlayerEngine": "EXOPLAYER"
+              }
+            }
+        """.trimIndent()
+        val result = LocalBackupSerializer.parseAndValidate(json)
+        assertTrue(result is LocalBackupValidationResult.Valid)
+        val valid = result as LocalBackupValidationResult.Valid
+        assertNull(valid.payload.player?.easyModeEnabled)
     }
 
     @Test

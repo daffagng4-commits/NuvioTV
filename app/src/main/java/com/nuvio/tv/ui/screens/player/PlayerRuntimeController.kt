@@ -571,6 +571,8 @@ class PlayerRuntimeController(
     internal var streamReuseLastLinkEnabled: Boolean = false
     internal var autoSwitchInternalPlayerOnErrorEnabled: Boolean = false
     internal var autoFailoverStreamEnabled: Boolean = true
+    internal var easyModeEnabled: Boolean = false
+    internal var dvConversionEnabledForRanking: Boolean = false
     internal val streamAutoFailoverSession = StreamAutoFailoverSession()
     internal var isAutoFailoverSwitchInProgress: Boolean = false
     internal var startupEngineFailoverTriggered: Boolean = false

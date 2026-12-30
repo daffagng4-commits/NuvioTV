@@ -407,6 +407,8 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             streamReuseLastLinkEnabled = settings.streamReuseLastLinkEnabled
             autoSwitchInternalPlayerOnErrorEnabled = settings.autoSwitchInternalPlayerOnError
             autoFailoverStreamEnabled = settings.autoFailoverStreamEnabled
+            easyModeEnabled = settings.easyModeEnabled
+            dvConversionEnabledForRanking = settings.dv7HandlingMode != com.nuvio.tv.data.local.Dv7HandlingMode.OFF
             currentInternalPlayerEngine = resolvedInternalPlayerEngine
             streamAutoPlayModeSetting = settings.streamAutoPlayMode
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled

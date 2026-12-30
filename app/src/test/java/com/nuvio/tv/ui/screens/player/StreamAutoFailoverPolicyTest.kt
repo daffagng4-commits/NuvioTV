@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklistStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -139,5 +140,25 @@ class StreamAutoFailoverPolicyTest {
                 hasFatalError = false,
             ),
         )
+    }
+
+    @Test
+    fun skipsBlacklistedCandidatesDuringFailover() {
+        val blacklist = SessionBadStreamBlacklistStore()
+        val s1 = httpStream("S1", "https://cdn.example.com/1.mkv")
+        val s2 = httpStream("S2", "https://cdn.example.com/2.mkv")
+        val s3 = httpStream("S3", "https://cdn.example.com/3.mkv")
+        blacklist.markBad(s2, "http_404")
+
+        val session = StreamAutoFailoverSession()
+        session.startForStream(s1.url)
+        val picked = session.selectNextCandidate(
+            enabled = true,
+            hasRenderedFirstFrame = false,
+            candidates = listOf(s1, s2, s3),
+            currentUrl = s1.url,
+            blacklist = blacklist,
+        )
+        assertEquals("S3", picked?.name)
     }
 }

@@ -405,6 +405,16 @@ fun AdvancedSettingsContent(
                         Modifier
                     }
                 )
+                SettingsToggleRow(
+                    title = stringResource(R.string.settings_easy_mode_title),
+                    subtitle = stringResource(R.string.settings_easy_mode_subtitle),
+                    checked = dvPlayerSettings.easyModeEnabled,
+                    onToggle = {
+                        scope.launch {
+                            playbackVm.setEasyModeEnabled(!dvPlayerSettings.easyModeEnabled)
+                        }
+                    }
+                )
             }
         }
 

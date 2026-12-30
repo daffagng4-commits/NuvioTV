@@ -1539,6 +1539,54 @@ private fun List<Stream>.filterByAddon(addonName: String?): List<Stream> =
     }
 
 @androidx.annotation.OptIn(UnstableApi::class)
+internal fun PlayerRuntimeController.combinedAvailableStreams(rawCandidates: List<Stream>): List<Stream> {
+    val requestKey = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.buildKey(
+        type = contentType,
+        videoId = currentVideoId ?: contentId,
+        season = currentSeason,
+        episode = currentEpisode,
+    )
+    val easyModeCached = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.get(requestKey)
+    if (easyModeCached.isEmpty()) return rawCandidates
+    if (rawCandidates.isEmpty()) return easyModeCached
+    val merged = ArrayList<Stream>(easyModeCached.size + rawCandidates.size)
+    val seen = HashSet<String>(easyModeCached.size + rawCandidates.size)
+    for (stream in easyModeCached) {
+        if (seen.add(StreamAutoFailoverPolicy.failoverKey(stream))) {
+            merged.add(stream)
+        }
+    }
+    for (stream in rawCandidates) {
+        if (seen.add(StreamAutoFailoverPolicy.failoverKey(stream))) {
+            merged.add(stream)
+        }
+    }
+    return merged
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun PlayerRuntimeController.orderedFailoverCandidates(rawCandidates: List<Stream>): List<Stream> {
+    val merged = combinedAvailableStreams(rawCandidates)
+    if (merged.isEmpty()) return emptyList()
+    return if (easyModeEnabled) {
+        val device = com.nuvio.tv.ui.screens.stream.DeviceCapabilityInspector.inspect(
+            context = context,
+            dvConversionEnabled = dvConversionEnabledForRanking,
+        )
+        com.nuvio.tv.ui.screens.stream.EasyModeStreamRanker.rankStreams(
+            streams = merged,
+            device = device,
+            blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
+        )
+    } else {
+        merged.filter {
+            StreamAutoFailoverPolicy.isPlayableCandidate(it) &&
+                !com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.isBlacklisted(it)
+        }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
 internal fun PlayerRuntimeController.tryAutoFailoverToNextStream(
     reason: String,
     onExhausted: (() -> Unit)? = null,
@@ -1547,13 +1595,21 @@ internal fun PlayerRuntimeController.tryAutoFailoverToNextStream(
     if (autoFailoverSwitchJob?.isActive == true) return true
     if (!streamAutoFailoverSession.canAttempt(autoFailoverStreamEnabled, hasRenderedFirstFrame)) return false
 
-    val cachedCandidates = _uiState.value.sourceAllStreams
+    com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+        url = currentStreamUrl,
+        infoHash = currentInfoHash,
+        fileIdx = currentFileIdx,
+        reason = reason,
+    )
+
+    val cachedCandidates = orderedFailoverCandidates(_uiState.value.sourceAllStreams)
     if (cachedCandidates.isNotEmpty()) {
         val next = streamAutoFailoverSession.selectNextCandidate(
             enabled = autoFailoverStreamEnabled,
             hasRenderedFirstFrame = hasRenderedFirstFrame,
             candidates = cachedCandidates,
             currentUrl = currentStreamUrl,
+            blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
         ) ?: return false
         performAutoFailoverSwitch(next, reason)
         return true
@@ -1589,11 +1645,16 @@ internal fun PlayerRuntimeController.tryAutoFailoverToNextStream(
             autoFailoverSwitchJob = null
         }
 
+        if (loaded.isNotEmpty() && _uiState.value.sourceAllStreams.isEmpty()) {
+            _uiState.update { it.copy(sourceAllStreams = loaded) }
+        }
+        val rankedLoaded = orderedFailoverCandidates(loaded)
         val next = streamAutoFailoverSession.selectNextCandidate(
             enabled = autoFailoverStreamEnabled,
             hasRenderedFirstFrame = hasRenderedFirstFrame,
-            candidates = loaded,
+            candidates = rankedLoaded,
             currentUrl = currentStreamUrl,
+            blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
         )
         if (next == null) {
             onExhausted?.invoke()

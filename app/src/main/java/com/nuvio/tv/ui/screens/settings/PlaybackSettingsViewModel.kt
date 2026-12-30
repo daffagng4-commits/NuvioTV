@@ -117,6 +117,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setAutoFailoverStreamEnabled(enabled)
     }
 
+    suspend fun setEasyModeEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setEasyModeEnabled(enabled)
+    }
+
     internal suspend fun applyAudioSoundPreset(preset: AudioSoundPreset) {
         playerSettingsDataStore.setNightMode(preset.nightMode)
         playerSettingsDataStore.setCenterMixLevelDb(preset.centerMixLevelDb)
