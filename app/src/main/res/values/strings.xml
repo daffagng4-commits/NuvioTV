@@ -3483,4 +3483,11 @@
     <string name="audio_av_calibration_hint">Gunakan D-pad Kiri/Kanan (±25 ms) hingga suara beep tepat bersamaan dengan kedipan FLASH.</string>
     <string name="audio_av_calibration_reset">Reset (0 ms)</string>
     <string name="audio_av_calibration_save">Simpan</string>
+    <string name="cache_cleaner_title">Bersihkan Cache</string>
+    <string name="cache_cleaner_row_subtitle">Hapus cache gambar, subtitle, terjemahan sementara, dan HTTP tanpa menghapus data akun atau model ML Kit</string>
+    <string name="cache_cleaner_value">Cache: %1$s</string>
+    <string name="cache_cleaner_dialog_title">Bersihkan Cache Sementara?</string>
+    <string name="cache_cleaner_dialog_subtitle">Ukuran saat ini: %1$s</string>
+    <string name="cache_cleaner_dialog_hint">Data login, addon, riwayat tontonan, preferensi, dan model offline ML Kit tetap 100% aman.</string>
+    <string name="cache_cleaner_btn_confirm">Bersihkan Cache</string>
 </resources>
