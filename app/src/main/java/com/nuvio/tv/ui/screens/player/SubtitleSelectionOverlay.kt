@@ -469,7 +469,11 @@ internal fun SubtitleSelectionOverlay(
                 pendingStyleFocusKey = null
                 return@LaunchedEffect
             }
-            val targetIndex = styleListIndexForFocusKey(targetKey, hasHdrBrightnessItem = isEditingHdrStyle)
+            val targetIndex = styleListIndexForFocusKey(
+                focusKey = targetKey,
+                hasHdrBrightnessItem = isEditingHdrStyle,
+                hasTranslateToggleItem = showTranslateToggle,
+            )
             repeat(8) { attempt ->
                 styleListState.scrollItemIntoView(targetIndex)
                 Log.d(
@@ -1836,11 +1840,20 @@ private enum class OverlayFocusRail {
 private fun String.isHdrBrightnessFocusKey(): Boolean =
     this == StyleFocusKey.HdrBrightnessDecrease || this == StyleFocusKey.HdrBrightnessIncrease
 
-/** The HDR brightness item sits right after opacity, shifting every later item down by one. */
-private fun styleListIndexForFocusKey(focusKey: String, hasHdrBrightnessItem: Boolean): Int {
-    if (focusKey.isHdrBrightnessFocusKey()) return 5
-    val index = styleListIndexForFocusKey(focusKey)
-    return if (hasHdrBrightnessItem && index >= 5) index + 1 else index
+/** The HDR brightness item sits right after opacity; the Translate toggle sits at index 0. */
+private fun styleListIndexForFocusKey(
+    focusKey: String,
+    hasHdrBrightnessItem: Boolean,
+    hasTranslateToggleItem: Boolean = false,
+): Int {
+    if (focusKey == StyleFocusKey.TranslateToId) return 0
+    val base = if (focusKey.isHdrBrightnessFocusKey()) {
+        5
+    } else {
+        val index = styleListIndexForFocusKey(focusKey)
+        if (hasHdrBrightnessItem && index >= 5) index + 1 else index
+    }
+    return if (hasTranslateToggleItem) base + 1 else base
 }
 
 private fun styleListIndexForFocusKey(focusKey: String): Int {
