@@ -105,6 +105,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setAutoSwitchInternalPlayerOnError(enabled)
     }
 
+    suspend fun setAutoFailoverStreamEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setAutoFailoverStreamEnabled(enabled)
+    }
+
     suspend fun setExternalPlayerForwardSubtitles(enabled: Boolean) {
         playerSettingsDataStore.setExternalPlayerForwardSubtitles(enabled)
     }

@@ -422,6 +422,8 @@ class PlayerRuntimeController(
     internal var vodTelemetryJob: Job? = null
     internal var firstFrameWatchdogJob: Job? = null
     internal var stallWatchdogJob: Job? = null
+    internal var initialBufferFailoverJob: Job? = null
+    internal var autoFailoverSwitchJob: Job? = null
     internal var seekSourceLogJob: Job? = null
     internal var hideControlsJob: Job? = null
     internal var hideSeekOverlayJob: Job? = null
@@ -568,6 +570,9 @@ class PlayerRuntimeController(
     internal var hasScannedTextTracksOnce: Boolean = false
     internal var streamReuseLastLinkEnabled: Boolean = false
     internal var autoSwitchInternalPlayerOnErrorEnabled: Boolean = false
+    internal var autoFailoverStreamEnabled: Boolean = true
+    internal val streamAutoFailoverSession = StreamAutoFailoverSession()
+    internal var isAutoFailoverSwitchInProgress: Boolean = false
     internal var startupEngineFailoverTriggered: Boolean = false
     internal var runtimeInternalPlayerEngineOverride: InternalPlayerEngine? = null
     internal var resolvedAutoPlayerEngine: InternalPlayerEngine? = null

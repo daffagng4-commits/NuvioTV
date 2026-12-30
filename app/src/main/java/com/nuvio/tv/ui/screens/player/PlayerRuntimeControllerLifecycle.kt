@@ -79,6 +79,11 @@ internal fun PlayerRuntimeController.releasePlayer(
     hideStreamSourceIndicatorJob = null
     _uiState.update { it.copy(showStreamSourceIndicator = false) }
     hidePlayerEngineSwitchInfoJob?.cancel()
+    cancelInitialBufferFailoverWatchdog()
+    if (!isAutoFailoverSwitchInProgress) {
+        autoFailoverSwitchJob?.cancel()
+        autoFailoverSwitchJob = null
+    }
     hideSubtitleDelayOverlayJob?.cancel()
     subtitleAutoSyncLoadJob?.cancel()
     cancelAutomaticSubtitleSync() // AutoSync hook

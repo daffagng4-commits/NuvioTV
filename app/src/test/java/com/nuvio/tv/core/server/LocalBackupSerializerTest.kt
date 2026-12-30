@@ -37,6 +37,7 @@ class LocalBackupSerializerTest {
             autoSyncToleranceMs = 200,
             audioSyncFallbackEnabled = true,
             audioSyncSamplingMode = "LOW",
+            autoFailoverStreamEnabled = false,
         ),
         layoutAndTheme = LayoutThemeBackupSection(
             homeLayout = "MODERN",
@@ -73,6 +74,7 @@ class LocalBackupSerializerTest {
         assertTrue(valid.summary.hasLayoutThemeSection)
         assertEquals("EXOPLAYER", valid.payload.player?.internalPlayerEngine)
         assertEquals("LOW", valid.payload.player?.audioSyncSamplingMode)
+        assertEquals(false, valid.payload.player?.autoFailoverStreamEnabled)
         assertEquals("WHITE", valid.payload.layoutAndTheme?.appTheme)
     }
 

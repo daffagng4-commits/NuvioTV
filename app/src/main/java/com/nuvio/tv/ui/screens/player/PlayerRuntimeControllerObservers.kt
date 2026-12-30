@@ -406,6 +406,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             }
             streamReuseLastLinkEnabled = settings.streamReuseLastLinkEnabled
             autoSwitchInternalPlayerOnErrorEnabled = settings.autoSwitchInternalPlayerOnError
+            autoFailoverStreamEnabled = settings.autoFailoverStreamEnabled
             currentInternalPlayerEngine = resolvedInternalPlayerEngine
             streamAutoPlayModeSetting = settings.streamAutoPlayMode
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled
@@ -811,6 +812,36 @@ internal fun PlayerRuntimeController.cancelFirstFrameWatchdog() {
 internal fun PlayerRuntimeController.cancelStallWatchdog() {
     stallWatchdogJob?.cancel()
     stallWatchdogJob = null
+}
+
+internal fun PlayerRuntimeController.cancelInitialBufferFailoverWatchdog() {
+    initialBufferFailoverJob?.cancel()
+    initialBufferFailoverJob = null
+}
+
+internal fun PlayerRuntimeController.maybeScheduleInitialBufferFailoverWatchdog() {
+    if (!streamAutoFailoverSession.canAttempt(autoFailoverStreamEnabled, hasRenderedFirstFrame)) return
+    if (initialBufferFailoverJob?.isActive == true) return
+    val player = _exoPlayer ?: return
+    if (player.playbackState != Player.STATE_BUFFERING) return
+
+    initialBufferFailoverJob = scope.launch {
+        val startedAtMs = System.currentTimeMillis()
+        delay(INITIAL_BUFFER_FAILOVER_TIMEOUT_MS)
+        val livePlayer = _exoPlayer ?: return@launch
+        val elapsedMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
+        val shouldFailover = StreamAutoFailoverPolicy.shouldTriggerInitialBufferFailover(
+            enabled = autoFailoverStreamEnabled,
+            hasRenderedFirstFrame = hasRenderedFirstFrame,
+            isBuffering = livePlayer.playbackState == Player.STATE_BUFFERING,
+            bufferingElapsedMs = elapsedMs,
+            isReleasing = isReleasingPlayer,
+            isPausedByUser = userPausedManually,
+            hasFatalError = _uiState.value.error != null,
+        )
+        if (!shouldFailover) return@launch
+        tryAutoFailoverToNextStream(reason = "initial_buffering_timeout")
+    }
 }
 
 /** Tiny skip past the buffered edge to force Media3 to cancel the in-flight Range request. */

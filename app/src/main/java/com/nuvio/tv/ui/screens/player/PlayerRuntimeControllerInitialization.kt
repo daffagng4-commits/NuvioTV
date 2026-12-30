@@ -175,9 +175,16 @@ internal fun PlayerRuntimeController.initializePlayer(
 
     scope.launch {
         try {
-            if (allowEngineFailover) {
-                startupEngineFailoverTriggered = false
-            }
+    if (allowEngineFailover) {
+        startupEngineFailoverTriggered = false
+    }
+    if (!isAutoFailoverSwitchInProgress) {
+        streamAutoFailoverSession.startForStream(
+            streamUrl = url,
+            infoHash = currentInfoHash,
+            fileIdx = currentFileIdx,
+        )
+    }
             autoSubtitleSelected = false
             hasScannedTextTracksOnce = false
             lastPlaybackDiagnosticsForReport = LastPlaybackDiagnostics.EMPTY
@@ -1272,8 +1279,14 @@ internal fun PlayerRuntimeController.initializePlayer(
                         // Arm stall watchdog while buffering.
                         if (playbackState == Player.STATE_BUFFERING) {
                             maybeScheduleStallWatchdog()
+                            if (!hasRenderedFirstFrame) {
+                                maybeScheduleInitialBufferFailoverWatchdog()
+                            } else {
+                                cancelInitialBufferFailoverWatchdog()
+                            }
                         } else {
                             cancelStallWatchdog()
+                            cancelInitialBufferFailoverWatchdog()
                         }
 
                         if (playbackState == Player.STATE_BUFFERING && pendingSeekTelemetryAwaitingFirstFrame && pendingSeekTelemetryReadyAssumed) {
@@ -1473,6 +1486,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                         }
                         refreshStableProgressResetGate()
                         cancelFirstFrameWatchdog()
+                        cancelInitialBufferFailoverWatchdog()
+                        streamAutoFailoverSession.onPlaybackStartedNormally()
                         _uiState.update {
                             it.copy(
                                 showLoadingOverlay = false,
@@ -1494,6 +1509,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     override fun onPlayerError(error: PlaybackException) {
                         if (isReleasingPlayer && error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) return
                         cancelFirstFrameWatchdog()
+                        cancelInitialBufferFailoverWatchdog()
                         val detailedError = error.toDisplayMessage(context)
                         cancelStableProgressReset()
 
@@ -1665,56 +1681,64 @@ internal fun PlayerRuntimeController.initializePlayer(
                             return
                         }
 
-                        if (rebufferStartedAtMs != 0L) {
-                            val lastRebufferMs = (SystemClock.elapsedRealtime() - rebufferStartedAtMs).coerceAtLeast(0L)
-                            rebufferTotalMs += lastRebufferMs
-                            rebufferStartedAtMs = 0L
-                            playbackAnalyticsDiagnostics.onRebufferEnded(this@apply, rebufferTotalMs, lastRebufferMs)
-                        }
+                        val publishFatalError: () -> Unit = {
+                            if (rebufferStartedAtMs != 0L) {
+                                val lastRebufferMs = (SystemClock.elapsedRealtime() - rebufferStartedAtMs).coerceAtLeast(0L)
+                                rebufferTotalMs += lastRebufferMs
+                                rebufferStartedAtMs = 0L
+                                playbackAnalyticsDiagnostics.onRebufferEnded(this@apply, rebufferTotalMs, lastRebufferMs)
+                            }
 
-                        val errorDiagnostics = currentDiagnostics.copy(
-                            rebufferCount = rebufferCount,
-                            rebufferTotalMs = rebufferTotalMs,
-                            result = "Error: $detailedError"
-                        )
-                        lastPlaybackDiagnosticsForReport = errorDiagnostics
-                        lastPlaybackIssueError = PlaybackIssueErrorInput(
-                            displayMessage = detailedError,
-                            errorCode = error.errorCode,
-                            errorCodeName = error.errorCodeName,
-                            exceptionClass = error.javaClass.name,
-                            causeClass = error.cause?.javaClass?.name,
-                            causeMessage = error.cause?.message,
-                            httpStatus = error.findInvalidResponseCodeException()?.responseCode
-                        )
-                        scope.launch {
-                            runCatching {
-                                playerSettingsDataStore.setLastPlaybackDiagnostics(errorDiagnostics)
+                            val errorDiagnostics = currentDiagnostics.copy(
+                                rebufferCount = rebufferCount,
+                                rebufferTotalMs = rebufferTotalMs,
+                                result = "Error: $detailedError"
+                            )
+                            lastPlaybackDiagnosticsForReport = errorDiagnostics
+                            lastPlaybackIssueError = PlaybackIssueErrorInput(
+                                displayMessage = detailedError,
+                                errorCode = error.errorCode,
+                                errorCodeName = error.errorCodeName,
+                                exceptionClass = error.javaClass.name,
+                                causeClass = error.cause?.javaClass?.name,
+                                causeMessage = error.cause?.message,
+                                httpStatus = error.findInvalidResponseCodeException()?.responseCode
+                            )
+                            scope.launch {
+                                runCatching {
+                                    playerSettingsDataStore.setLastPlaybackDiagnostics(errorDiagnostics)
+                                }
+                            }
+
+                            // Fatal error: stop any next-episode auto-play that may have been
+                            // armed by a short placeholder ENDED or residual post-play state.
+                            cancelNextEpisodeAutoPlayOnFatalError()
+                            val canSwitchToMpvOnFatal = currentInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER &&
+                                (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                                 error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                                 error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED)
+                            _uiState.update {
+                                it.copy(
+                                    error = detailedError,
+                                    showSwitchToMpvErrorAction = canSwitchToMpvOnFatal,
+                                    showLoadingOverlay = false,
+                                    showPauseOverlay = false,
+                                    loadingIssueReportVisible = false,
+                                    loadingIssueElapsedMs = 0L,
+                                    playbackEnded = false,
+                                    postPlayMode = null
+                                )
                             }
                         }
-
-                        // Fatal error: stop any next-episode auto-play that may have been
-                        // armed by a short placeholder ENDED or residual post-play state.
-                        cancelNextEpisodeAutoPlayOnFatalError()
-                        val canSwitchToMpvOnFatal = currentInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER &&
-                            (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-                             error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
-                             error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
-                             error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
-                             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
-                             error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED)
-                        _uiState.update {
-                            it.copy(
-                                error = detailedError,
-                                showSwitchToMpvErrorAction = canSwitchToMpvOnFatal,
-                                showLoadingOverlay = false,
-                                showPauseOverlay = false,
-                                loadingIssueReportVisible = false,
-                                loadingIssueElapsedMs = 0L,
-                                playbackEnded = false,
-                                postPlayMode = null
-                            )
+                        if (!hasRenderedFirstFrame &&
+                            tryAutoFailoverToNextStream(reason = "startup_error", onExhausted = publishFatalError)
+                        ) {
+                            return
                         }
+                        publishFatalError()
                     }
                 })
 
@@ -2110,6 +2134,7 @@ internal fun PlayerRuntimeController.buildStartupSubtitleConfigurations(startupS
 internal fun PlayerRuntimeController.resetLoadingOverlayForNewStream() {
     cancelFirstFrameWatchdog()
     cancelStallWatchdog()
+    cancelInitialBufferFailoverWatchdog()
     val preparingMessage = context.getString(R.string.player_loading_preparing)
     resetLoadingDiagnostics(
         phase = "preparing",

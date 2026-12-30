@@ -882,6 +882,16 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
 internal fun PlayerRuntimeController.switchToSourceStream(
     stream: Stream
 ) {
+    if (!isAutoFailoverSwitchInProgress) {
+        cancelInitialBufferFailoverWatchdog()
+        autoFailoverSwitchJob?.cancel()
+        autoFailoverSwitchJob = null
+        streamAutoFailoverSession.startForStream(
+            streamUrl = stream.getStreamUrl(),
+            infoHash = stream.getEffectiveInfoHash(),
+            fileIdx = stream.getEffectiveFileIdx(),
+        )
+    }
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
     sourceStreamsJob = null
@@ -1527,6 +1537,101 @@ private fun List<Stream>.filterByAddon(addonName: String?): List<Stream> =
     } else {
         filter { it.addonName == addonName }
     }
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun PlayerRuntimeController.tryAutoFailoverToNextStream(
+    reason: String,
+    onExhausted: (() -> Unit)? = null,
+): Boolean {
+    if (isReleasingPlayer) return false
+    if (autoFailoverSwitchJob?.isActive == true) return true
+    if (!streamAutoFailoverSession.canAttempt(autoFailoverStreamEnabled, hasRenderedFirstFrame)) return false
+
+    val cachedCandidates = _uiState.value.sourceAllStreams
+    if (cachedCandidates.isNotEmpty()) {
+        val next = streamAutoFailoverSession.selectNextCandidate(
+            enabled = autoFailoverStreamEnabled,
+            hasRenderedFirstFrame = hasRenderedFirstFrame,
+            candidates = cachedCandidates,
+            currentUrl = currentStreamUrl,
+        ) ?: return false
+        performAutoFailoverSwitch(next, reason)
+        return true
+    }
+
+    val request = currentSourceStreamsRequest() ?: return false
+    autoFailoverSwitchJob = scope.launch {
+        val loaded = try {
+            withTimeoutOrNull(4_000L) {
+                var found: List<Stream> = emptyList()
+                streamRepository.getStreamsFromAllAddons(
+                    type = request.type,
+                    videoId = request.videoId,
+                    season = request.season,
+                    episode = request.episode,
+                    forceRefresh = false,
+                    priorityBingeGroup = currentStreamBingeGroup,
+                ).collect { result ->
+                    if (result is NetworkResult.Success) {
+                        val flattened = result.data.flatMap { it.streams }
+                        if (flattened.isNotEmpty()) {
+                            found = flattened
+                        }
+                    }
+                }
+                found
+            }.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            autoFailoverSwitchJob = null
+        }
+
+        val next = streamAutoFailoverSession.selectNextCandidate(
+            enabled = autoFailoverStreamEnabled,
+            hasRenderedFirstFrame = hasRenderedFirstFrame,
+            candidates = loaded,
+            currentUrl = currentStreamUrl,
+        )
+        if (next == null) {
+            onExhausted?.invoke()
+            return@launch
+        }
+        performAutoFailoverSwitch(next, reason)
+    }
+    return true
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun PlayerRuntimeController.performAutoFailoverSwitch(
+    candidate: Stream,
+    reason: String,
+) {
+    Log.i(
+        PlayerRuntimeController.TAG,
+        "STREAM_AUTO_FAILOVER($reason): switching to addon=${candidate.addonName} " +
+            "attempt=${streamAutoFailoverSession.currentAttemptsUsed}/${streamAutoFailoverSession.maxAttempts}"
+    )
+    hidePlayerEngineSwitchInfoJob?.cancel()
+    _uiState.update {
+        it.copy(
+            showPlayerEngineSwitchInfo = true,
+            playerEngineSwitchInfoText = context.getString(com.nuvio.tv.R.string.player_stream_failover_toast),
+        )
+    }
+    hidePlayerEngineSwitchInfoJob = scope.launch {
+        delay(2_800L)
+        _uiState.update { state -> state.copy(showPlayerEngineSwitchInfo = false) }
+    }
+    isAutoFailoverSwitchInProgress = true
+    try {
+        switchToSourceStream(candidate)
+    } finally {
+        isAutoFailoverSwitchInProgress = false
+    }
+}
 
 internal fun PlayerRuntimeController.reloadEpisodeStreams() {
     val state = _uiState.value

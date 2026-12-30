@@ -173,6 +173,13 @@ internal fun PlaybackStreamSelectionSection(
         onToggle = { onUpdate { setStreamReuseLastLinkEnabled(!settings.streamReuseLastLinkEnabled) } }
     )
 
+    SettingsToggleRow(
+        title = stringResource(R.string.autoplay_auto_failover_stream),
+        subtitle = stringResource(R.string.autoplay_auto_failover_stream_sub),
+        checked = settings.autoFailoverStreamEnabled,
+        onToggle = { onUpdate { setAutoFailoverStreamEnabled(!settings.autoFailoverStreamEnabled) } }
+    )
+
     if (settings.streamReuseLastLinkEnabled) {
         SettingsActionRow(
             title = stringResource(R.string.autoplay_last_link_cache),
