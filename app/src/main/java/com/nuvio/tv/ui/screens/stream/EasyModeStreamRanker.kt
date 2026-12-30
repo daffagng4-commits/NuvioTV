@@ -189,6 +189,37 @@ internal object EasyModeStreamRanker {
         softCapMbps = softCapMbps,
     ).any { it.streamClass == EasyModeClass.CLASS_A_SAFE_HTTP }
 
+    fun canReuseCachedLinkForEasyMode(
+        cachedAddonName: String?,
+        activeAddonNames: Collection<String>,
+        serverSourceNames: Collection<String> = emptyList(),
+        isBlacklisted: Boolean,
+    ): Boolean {
+        if (isBlacklisted) return false
+        val normalizedCached = cachedAddonName?.trim()?.lowercase(Locale.US).orEmpty()
+        if (normalizedCached.isEmpty()) return true
+        val activeNormalized = HashSet<String>(activeAddonNames.size + serverSourceNames.size)
+        activeAddonNames.forEach { name ->
+            val normalized = name.trim().lowercase(Locale.US)
+            if (normalized.isNotEmpty()) activeNormalized.add(normalized)
+        }
+        serverSourceNames.forEach { name ->
+            val normalized = name.trim().lowercase(Locale.US)
+            if (normalized.isNotEmpty()) activeNormalized.add(normalized)
+        }
+        return normalizedCached in activeNormalized
+    }
+
+    fun hasIdealEarlyPickCandidate(
+        ranked: List<EasyModeRankedCandidate>,
+        device: DeviceCapabilityProfile,
+    ): Boolean {
+        val minIdealResolution = minOf(1080, device.effectiveMaxHeight)
+        return ranked.any {
+            it.streamClass == EasyModeClass.CLASS_A_SAFE_HTTP && it.resolution >= minIdealResolution
+        }
+    }
+
     fun isHlsUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val normalized = url.substringBefore('#').substringBefore('?').lowercase(Locale.US)

@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.stream
 
 import com.nuvio.tv.domain.model.Stream
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -18,12 +19,33 @@ internal object EasyModeRankedStreamsHolder {
 
     private val entries = ConcurrentHashMap<String, Entry>()
 
+    @Volatile
+    private var lastAddonFingerprint: Set<String>? = null
+
     fun buildKey(
         type: String?,
         videoId: String?,
         season: Int?,
         episode: Int?,
-    ): String = "${type.orEmpty()}|${videoId.orEmpty()}|${season ?: -1}|${episode ?: -1}"
+    ): String {
+        val normalizedType = type.orEmpty().trim().lowercase(Locale.US)
+        val normalizedVideoId = videoId.orEmpty().trim().lowercase(Locale.US)
+        return "$normalizedType|$normalizedVideoId|${season ?: -1}|${episode ?: -1}"
+    }
+
+    @Synchronized
+    fun invalidateIfAddonsChanged(activeAddonNames: Set<String>): Boolean {
+        val normalized = activeAddonNames
+            .mapNotNull { it.trim().lowercase(Locale.US).takeIf(String::isNotEmpty) }
+            .toSet()
+        val previous = lastAddonFingerprint
+        lastAddonFingerprint = normalized
+        if (previous != null && previous != normalized) {
+            entries.clear()
+            return true
+        }
+        return false
+    }
 
     fun set(key: String, streams: List<Stream>) {
         if (key.isBlank()) return
@@ -46,7 +68,9 @@ internal object EasyModeRankedStreamsHolder {
         return entry.streams
     }
 
+    @Synchronized
     fun clear() {
         entries.clear()
+        lastAddonFingerprint = null
     }
 }

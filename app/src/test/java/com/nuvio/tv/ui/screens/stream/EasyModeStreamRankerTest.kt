@@ -214,4 +214,156 @@ class EasyModeStreamRankerTest {
         nowMs += 10_001L
         assertFalse(store.isBlacklisted(stream))
     }
+
+    @Test
+    fun canReuseCachedLinkChecksActiveAddonsServersAndBlacklist() {
+        val active = listOf("AddonAlpha", "NewScraperX")
+        val servers = listOf("HomeJellyfin")
+
+        // Active addon (case-insensitive & trimmed) and not blacklisted -> allowed
+        assertTrue(
+            EasyModeStreamRanker.canReuseCachedLinkForEasyMode(
+                cachedAddonName = "  newscraperx  ",
+                activeAddonNames = active,
+                serverSourceNames = servers,
+                isBlacklisted = false,
+            ),
+        )
+        // Native server source -> allowed
+        assertTrue(
+            EasyModeStreamRanker.canReuseCachedLinkForEasyMode(
+                cachedAddonName = "homejellyfin",
+                activeAddonNames = active,
+                serverSourceNames = servers,
+                isBlacklisted = false,
+            ),
+        )
+        // Null/blank addonName and not blacklisted -> allowed
+        assertTrue(
+            EasyModeStreamRanker.canReuseCachedLinkForEasyMode(
+                cachedAddonName = "   ",
+                activeAddonNames = active,
+                serverSourceNames = servers,
+                isBlacklisted = false,
+            ),
+        )
+        // Uninstalled / disabled addon -> rejected
+        assertFalse(
+            EasyModeStreamRanker.canReuseCachedLinkForEasyMode(
+                cachedAddonName = "RemovedAddon",
+                activeAddonNames = active,
+                serverSourceNames = servers,
+                isBlacklisted = false,
+            ),
+        )
+        // Blacklisted even when addon is active or null -> rejected
+        assertFalse(
+            EasyModeStreamRanker.canReuseCachedLinkForEasyMode(
+                cachedAddonName = "AddonAlpha",
+                activeAddonNames = active,
+                serverSourceNames = servers,
+                isBlacklisted = true,
+            ),
+        )
+        assertFalse(
+            EasyModeStreamRanker.canReuseCachedLinkForEasyMode(
+                cachedAddonName = null,
+                activeAddonNames = active,
+                serverSourceNames = servers,
+                isBlacklisted = true,
+            ),
+        )
+    }
+
+    @Test
+    fun hasIdealEarlyPickCandidateRespectsDisplayResolutionAndClassA() {
+        val tv720p = tv1080p.copy(maxDisplayHeight = 720, maxHwVideoHeight = 720)
+        val cA720 = EasyModeStreamRanker.rank(
+            listOf(httpStream("720p WEB-DL 5 Mbps", "https://cdn.example/720.mkv")),
+            device = tv4k,
+            blacklist = SessionBadStreamBlacklistStore(),
+        )
+        val cA480 = EasyModeStreamRanker.rank(
+            listOf(httpStream("480p WEB-DL 2 Mbps", "https://cdn.example/480.mkv")),
+            device = tv4k,
+            blacklist = SessionBadStreamBlacklistStore(),
+        )
+        val cB1080 = EasyModeStreamRanker.rank(
+            listOf(httpStream("1080p Direct", "https://cdn.example/direct.mkv")),
+            device = tv4k,
+            blacklist = SessionBadStreamBlacklistStore(),
+        )
+        val cA1080 = EasyModeStreamRanker.rank(
+            listOf(httpStream("1080p WEB-DL 10 Mbps", "https://cdn.example/1080.mkv")),
+            device = tv4k,
+            blacklist = SessionBadStreamBlacklistStore(),
+        )
+        val cA4k = EasyModeStreamRanker.rank(
+            listOf(httpStream("4K WEB-DL 18 Mbps", "https://cdn.example/4k.mkv")),
+            device = tv4k,
+            blacklist = SessionBadStreamBlacklistStore(),
+        )
+
+        // TV 1080p / 4K requires >= 1080p Class A for Early-Pick
+        assertFalse(EasyModeStreamRanker.hasIdealEarlyPickCandidate(cA720, tv1080p))
+        assertFalse(EasyModeStreamRanker.hasIdealEarlyPickCandidate(cA720, tv4k))
+        assertFalse(EasyModeStreamRanker.hasIdealEarlyPickCandidate(cA480, tv1080p))
+        assertFalse(EasyModeStreamRanker.hasIdealEarlyPickCandidate(cB1080, tv4k))
+        assertTrue(EasyModeStreamRanker.hasIdealEarlyPickCandidate(cA1080, tv1080p))
+        assertTrue(EasyModeStreamRanker.hasIdealEarlyPickCandidate(cA1080, tv4k))
+        assertTrue(EasyModeStreamRanker.hasIdealEarlyPickCandidate(cA4k, tv4k))
+
+        // TV 720p accepts 720p Class A, rejects 480p
+        assertTrue(EasyModeStreamRanker.hasIdealEarlyPickCandidate(cA720, tv720p))
+        assertFalse(EasyModeStreamRanker.hasIdealEarlyPickCandidate(cA480, tv720p))
+    }
+
+    @Test
+    fun rankedStreamsHolderNormalizesKeysAndInvalidatesOnAddonChange() {
+        EasyModeRankedStreamsHolder.clear()
+        try {
+            val k1 = EasyModeRankedStreamsHolder.buildKey(" Movie ", " TT123456 ", null, null)
+            val k2 = EasyModeRankedStreamsHolder.buildKey("movie", "tt123456", null, null)
+            assertEquals(k1, k2)
+
+            val sample = listOf(httpStream("1080p WEB-DL 10 Mbps", "https://cdn.example/m.mkv", addonName = "NewScraperX"))
+            assertFalse(EasyModeRankedStreamsHolder.invalidateIfAddonsChanged(setOf("AddonA", "NewScraperX")))
+            EasyModeRankedStreamsHolder.set(k1, sample)
+            assertEquals(1, EasyModeRankedStreamsHolder.get(k2).size)
+
+            // Same set ignoring case/whitespace/order -> preserved
+            assertFalse(EasyModeRankedStreamsHolder.invalidateIfAddonsChanged(setOf(" newscraperx ", "ADDONA")))
+            assertEquals(1, EasyModeRankedStreamsHolder.get(k2).size)
+
+            // Addon installed -> cleared
+            assertTrue(EasyModeRankedStreamsHolder.invalidateIfAddonsChanged(setOf("AddonA", "NewScraperX", "AddonB")))
+            assertTrue(EasyModeRankedStreamsHolder.get(k2).isEmpty())
+
+            // Re-populate and uninstall addon -> cleared
+            EasyModeRankedStreamsHolder.set(k1, sample)
+            assertEquals(1, EasyModeRankedStreamsHolder.get(k2).size)
+            assertTrue(EasyModeRankedStreamsHolder.invalidateIfAddonsChanged(setOf("AddonA")))
+            assertTrue(EasyModeRankedStreamsHolder.get(k2).isEmpty())
+        } finally {
+            EasyModeRankedStreamsHolder.clear()
+        }
+    }
+
+    @Test
+    fun ranksArbitraryNewAddonNameWithoutHardcoding() {
+        val safeA = httpStream("1080p WEB-DL 12 Mbps", "https://cdn.example/new-a.mkv", addonName = "NewScraperX")
+        val unknownB = httpStream("1080p Direct", "https://cdn.example/new-b.mkv", addonName = "NewScraperX")
+
+        val ranked = EasyModeStreamRanker.rank(
+            streams = listOf(unknownB, safeA),
+            device = tv4k,
+            blacklist = SessionBadStreamBlacklistStore(),
+        )
+
+        assertEquals(2, ranked.size)
+        assertEquals(EasyModeClass.CLASS_A_SAFE_HTTP, ranked[0].streamClass)
+        assertEquals("1080p WEB-DL 12 Mbps", ranked[0].stream.name)
+        assertEquals(EasyModeClass.CLASS_B_UNKNOWN_HTTP, ranked[1].streamClass)
+        assertEquals("1080p Direct", ranked[1].stream.name)
+    }
 }

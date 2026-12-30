@@ -1540,13 +1540,26 @@ private fun List<Stream>.filterByAddon(addonName: String?): List<Stream> =
 
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun PlayerRuntimeController.combinedAvailableStreams(rawCandidates: List<Stream>): List<Stream> {
-    val requestKey = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.buildKey(
+    val primaryKey = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.buildKey(
         type = contentType,
         videoId = currentVideoId ?: contentId,
         season = currentSeason,
         episode = currentEpisode,
     )
-    val easyModeCached = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.get(requestKey)
+    var easyModeCached = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.get(primaryKey)
+    if (easyModeCached.isEmpty() &&
+        !currentVideoId.isNullOrBlank() &&
+        !contentId.isNullOrBlank() &&
+        !contentId.equals(currentVideoId, ignoreCase = true)
+    ) {
+        val fallbackKey = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.buildKey(
+            type = contentType,
+            videoId = contentId,
+            season = currentSeason,
+            episode = currentEpisode,
+        )
+        easyModeCached = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.get(fallbackKey)
+    }
     if (easyModeCached.isEmpty()) return rawCandidates
     if (rawCandidates.isEmpty()) return easyModeCached
     val merged = ArrayList<Stream>(easyModeCached.size + rawCandidates.size)

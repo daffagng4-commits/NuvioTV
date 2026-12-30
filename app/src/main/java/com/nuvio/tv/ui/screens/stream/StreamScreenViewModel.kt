@@ -489,13 +489,37 @@ class StreamScreenViewModel @Inject constructor(
                 }
             }
 
+            val isNativeServerRequest = serverStreams.isNativeRequest(videoId)
+            val serverSourceNames = serverStreams.sources(contentType, videoId, season, episode).map { it.name }
+            val preferredServerNames = serverStreams.preferredSourceNames(contentType, videoId)
+            val installedAddons = if (isNativeServerRequest) {
+                emptyList()
+            } else {
+                addonRepository.getInstalledAddons().first().enabledAddons()
+            }
+            val installedAddonOrder = installedAddons.map { it.displayName }
+            if (!isNativeServerRequest) {
+                EasyModeRankedStreamsHolder.invalidateIfAddonsChanged(
+                    (installedAddonOrder + serverSourceNames).toSet()
+                )
+            }
+
             if (!autoPlayHandledForSession && playerSettings.streamReuseLastLinkEnabled) {
                 val cached = streamLinkCacheDataStore.getValid(
                     contentKey = streamCacheKey,
                     maxAgeMs = playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
                 )
                 if (cached != null &&
-                    (!isEasyMode || !SessionBadStreamBlacklist.isBlacklistedUrl(cached.url, cached.infoHash, cached.fileIdx))
+                    (!isEasyMode || EasyModeStreamRanker.canReuseCachedLinkForEasyMode(
+                        cachedAddonName = cached.addonName,
+                        activeAddonNames = installedAddonOrder,
+                        serverSourceNames = serverSourceNames,
+                        isBlacklisted = SessionBadStreamBlacklist.isBlacklistedUrl(
+                            cached.url,
+                            cached.infoHash,
+                            cached.fileIdx,
+                        ),
+                    ))
                 ) {
                     autoPlayHandledForSession = true
                     resolvedAutoPlayTarget = true
@@ -552,15 +576,6 @@ class StreamScreenViewModel @Inject constructor(
                 )
             }
 
-            val isNativeServerRequest = serverStreams.isNativeRequest(videoId)
-            val serverSourceNames = serverStreams.sources(contentType, videoId, season, episode).map { it.name }
-            val preferredServerNames = serverStreams.preferredSourceNames(contentType, videoId)
-            val installedAddons = if (isNativeServerRequest) {
-                emptyList()
-            } else {
-                addonRepository.getInstalledAddons().first().enabledAddons()
-            }
-            val installedAddonOrder = installedAddons.map { it.displayName }
             val directDebridSourceNames = emptyList<String>()
             val directDebridAvailable = false
             val persistedBingeGroup = if (playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
@@ -754,7 +769,7 @@ class StreamScreenViewModel @Inject constructor(
                     fallbackRuntimeMinutes = runtime,
                     blacklist = SessionBadStreamBlacklist.store,
                 )
-                if (!isFinalPass && ranked.none { it.streamClass == EasyModeClass.CLASS_A_SAFE_HTTP }) {
+                if (!isFinalPass && !EasyModeStreamRanker.hasIdealEarlyPickCandidate(ranked, device)) {
                     return false
                 }
                 if (ranked.isNotEmpty() && playerSettings.showPlayerLoadingStatus) {
