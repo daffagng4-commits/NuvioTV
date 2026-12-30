@@ -340,60 +340,16 @@ fun AdvancedSettingsContent(
 
             try {
                 // ── Latency: average 3 round-trips to Cloudflare ─────────────
-                var totalMs = 0L
-                withContext(Dispatchers.IO) {
-                    repeat(3) {
-                        val conn = URL("https://cloudflare.com/cdn-cgi/trace")
-                            .openConnection() as HttpURLConnection
-                        conn.requestMethod = "GET"
-                        conn.connectTimeout = 5_000
-                        conn.readTimeout = 5_000
-                        val t0 = System.currentTimeMillis()
-                        conn.connect()
-                        conn.inputStream.use { it.read() }
-                        totalMs += System.currentTimeMillis() - t0
-                        conn.disconnect()
-                    }
-                }
-                latencyMs = totalMs / 3
+                val measuredLatency = com.nuvio.tv.core.network.FastComSpeedTester.measureLatencyMs()
+                latencyMs = measuredLatency
 
-                // ── Download: parallel streams from fast.com for 10 s ────────
+                // ── Download: parallel streams from fast.com (shared 20m cache) ──
                 testState = NetworkTestState.TestingDownload
-                val (totalBytes, elapsed) = withContext(Dispatchers.IO) {
-                    val urls = fetchFastComUrls(context)
-                    val deadline = System.currentTimeMillis() + 10_000L
-                    val startTime = System.currentTimeMillis()
-
-                    // Open 4 connections per URL → 60 parallel streams total
-                    val streams = urls.flatMap { url -> List(4) { url } }
-                    coroutineScope {
-                        val jobs = streams.map { url ->
-                            async {
-                                var bytes = 0L
-                                val buf = ByteArray(65536)
-                                try {
-                                    val conn = URL(url).openConnection() as HttpURLConnection
-                                    conn.connectTimeout = 5_000
-                                    conn.readTimeout = 15_000
-                                    conn.connect()
-                                    conn.inputStream.use { stream ->
-                                        var read: Int = 0
-                                        while (System.currentTimeMillis() < deadline &&
-                                            stream.read(buf).also { read = it } != -1
-                                        ) {
-                                            bytes += read
-                                        }
-                                    }
-                                    conn.disconnect()
-                                } catch (_: Exception) {}
-                                bytes
-                            }
-                        }
-                        val total = jobs.awaitAll().sum()
-                        Pair(total, System.currentTimeMillis() - startTime)
-                    }
-                }
-                downloadMbps = if (elapsed > 0) (totalBytes * 8.0) / (elapsed * 1000.0) else 0.0
+                downloadMbps = com.nuvio.tv.core.network.FastComSpeedTester.measureFullDownloadMbps(
+                    context = context,
+                    latencyMs = measuredLatency,
+                    forceRefresh = true,
+                )
                 testState = NetworkTestState.Done
 
             } catch (e: Exception) {

@@ -137,6 +137,8 @@ class SmartSmoothStreamRankerTest {
             addonLogo = null,
         )
         assertTrue(SmartSmoothStreamRanker.isNonVideoCard(infoCard))
+        assertEquals(false, SmartSmoothStreamRanker.isVideoAddon(listOf(infoCard)))
+        assertTrue(SmartSmoothStreamRanker.isVideoAddon(listOf(aioStream("1080p", "5 Mbps", "https://cdn/v.mkv"))))
         val ranked = SmartSmoothStreamRanker.rankAddonStreams(
             listOf(infoCard),
             DeviceCapabilityProfile(),

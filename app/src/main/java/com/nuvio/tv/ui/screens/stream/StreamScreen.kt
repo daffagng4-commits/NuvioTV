@@ -804,6 +804,7 @@ private fun RightStreamSection(
     var enter by remember { mutableStateOf(false) }
     var firstStreamFocusRequestId by remember { mutableStateOf(0) }
     var listHasFocus by remember { mutableStateOf(false) }
+    var smoothBarHasFocus by remember { mutableStateOf(false) }
     var focusedStreamKeyInList by remember { mutableStateOf<String?>(null) }
     var userMovedFromFirstResult by remember { mutableStateOf(shouldRestoreFocusedStream) }
     var firstResultFocusAssigned by remember { mutableStateOf(shouldRestoreFocusedStream) }
@@ -862,8 +863,8 @@ private fun RightStreamSection(
         }
     }
     var trackedFirstStreamKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(firstStreamKey, selectedAddonFilter, listHasFocus) {
-        if (selectedAddonFilter != null) {
+    LaunchedEffect(firstStreamKey, selectedAddonFilter, listHasFocus, smoothBarHasFocus) {
+        if (selectedAddonFilter != null || smoothBarHasFocus) {
             trackedFirstStreamKey = firstStreamKey
             return@LaunchedEffect
         }
@@ -1015,6 +1016,7 @@ private fun RightStreamSection(
                                 },
                                 onFocusedStreamKeyChanged = { focusedStreamKeyInList = it },
                                 onFocusChanged = { listHasFocus = it },
+                                onSmoothBarFocusChanged = { smoothBarHasFocus = it },
                                 onExpandStreams = onExpandStreams,
                                 smoothEnabledAddons = smoothEnabledAddons,
                                 smoothSpeedMbps = smoothSpeedMbps,
@@ -1143,6 +1145,7 @@ private fun StreamsList(
     onUserNavigatedFromFirstResult: () -> Unit = {},
     onFocusedStreamKeyChanged: (String?) -> Unit = {},
     onFocusChanged: (Boolean) -> Unit = {},
+    onSmoothBarFocusChanged: (Boolean) -> Unit = {},
     onExpandStreams: () -> Unit = {},
     smoothEnabledAddons: Set<String> = emptySet(),
     smoothSpeedMbps: Double? = null,
@@ -1172,6 +1175,35 @@ private fun StreamsList(
         streamFocusRequesters.keys.retainAll(validKeys)
     }
     var firstCardHasFocus by remember(firstStreamKey) { mutableStateOf(false) }
+    var smoothBarFocused by remember { mutableStateOf(false) }
+    val smoothToggleRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val smoothRetestRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val addonBlocks = remember(streams, streamKeys) {
+        data class Entry(val flatIndex: Int, val key: String, val stream: Stream)
+        data class Block(val addonName: String, val blockKey: String, val showSmoothBar: Boolean, val entries: List<Entry>)
+        val blocks = mutableListOf<Block>()
+        val seenAddons = mutableMapOf<String, Int>()
+        var i = 0
+        while (i < streams.size) {
+            val addon = streams[i].addonName
+            val entries = mutableListOf<Entry>()
+            while (i < streams.size && streams[i].addonName == addon) {
+                entries += Entry(flatIndex = i, key = streamKeys[i], stream = streams[i])
+                i++
+            }
+            val occ = seenAddons.getOrDefault(addon, 0)
+            seenAddons[addon] = occ + 1
+            val blockKey = if (occ == 0) "smooth_bar_$addon" else "smooth_bar_${addon}_$occ"
+            val showBar = entries.any { !SmartSmoothStreamRanker.isNonVideoCard(it.stream) }
+            blocks += Block(addonName = addon, blockKey = blockKey, showSmoothBar = showBar, entries = entries)
+        }
+        blocks
+    }
+    remember(addonBlocks) {
+        val validBlockKeys = addonBlocks.map { it.blockKey }.toHashSet()
+        smoothToggleRequesters.keys.retainAll(validBlockKeys)
+        smoothRetestRequesters.keys.retainAll(validBlockKeys)
+    }
     val sharedFocusRequester = remember { FocusRequester() }
     var sharedCardHasFocus by remember { mutableStateOf(false) }
     val partySourceLabel = stringResource(R.string.party_source)
@@ -1206,11 +1238,11 @@ private fun StreamsList(
 
     LaunchedEffect(firstStreamFocusRequestId) {
         val requestedKey = firstStreamKey
-        if (firstStreamFocusRequestId <= 0 || requestedKey == null) return@LaunchedEffect
+        if (firstStreamFocusRequestId <= 0 || requestedKey == null || smoothBarFocused) return@LaunchedEffect
         streamListState.scrollToItem(0)
         repeat(30) {
             withFrameNanos { }
-            if (firstCardHasFocus || sharedCardHasFocus) return@LaunchedEffect
+            if (firstCardHasFocus || sharedCardHasFocus || smoothBarFocused) return@LaunchedEffect
             runCatching {
                 if (sharedStream != null) sharedFocusRequester.requestFocus()
                 else streamFocusRequesters.getValue(requestedKey).requestFocus()
@@ -1236,9 +1268,22 @@ private fun StreamsList(
             onRestoreFocusedStreamHandled()
             return@LaunchedEffect
         }
+        var lazyItemIndex = if (sharedStream != null) 1 else 0
+        for (block in addonBlocks) {
+            val firstIdx = block.entries.first().flatIndex
+            val lastIdx = block.entries.last().flatIndex
+            if (targetIndex in firstIdx..lastIdx) {
+                if (block.showSmoothBar) lazyItemIndex += 1
+                lazyItemIndex += (targetIndex - firstIdx)
+                break
+            } else {
+                if (block.showSmoothBar) lazyItemIndex += 1
+                lazyItemIndex += block.entries.size
+            }
+        }
         repeat(2) { withFrameNanos { } }
         try {
-            streamListState.scrollToItem(targetIndex)
+            streamListState.scrollToItem(lazyItemIndex)
             withFrameNanos { }
             restoreFocusRequester.requestFocus()
         } catch (_: Exception) {
@@ -1332,65 +1377,83 @@ private fun StreamsList(
                 }
             }
         }
-        itemsIndexed(streams, key = { index, _ ->
-            streamKeys[index]
-        }) { index, stream ->
-            val prevStream = streams.getOrNull(index - 1)
-            val isFirstOfAddonBlock = prevStream == null || prevStream.addonName != stream.addonName
-            val showSmoothBarForAddon = isFirstOfAddonBlock &&
-                !SmartSmoothStreamRanker.isNonVideoCard(stream)
-            val smoothAssessment = streamSmoothAssessments[SmartSmoothStreamRanker.assessmentKey(stream)]
-            Column(
-                modifier = Modifier.padding(vertical = NuvioTheme.spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
-            ) {
-                if (showSmoothBarForAddon) {
-                    val isEnabled = stream.addonName in smoothEnabledAddons
+        addonBlocks.forEachIndexed { blockIndex, block ->
+            if (block.showSmoothBar) {
+                item(key = block.blockKey) {
+                    val isEnabled = block.addonName in smoothEnabledAddons
+                    val toggleReq = smoothToggleRequesters.getOrPut(block.blockKey) { FocusRequester() }
+                    val retestReq = smoothRetestRequesters.getOrPut(block.blockKey) { FocusRequester() }
                     AddonSmoothBar(
-                        addonName = stream.addonName,
+                        addonName = block.addonName,
                         enabled = isEnabled,
                         speedMbps = smoothSpeedMbps,
                         isTestingSpeed = isSmoothSpeedTesting,
                         speedError = smoothSpeedError,
-                        onToggle = { onToggleAddonSmoothMode(stream.addonName) },
-                        onRetest = onRetestSmoothSpeed,
-                        onUpKey = if (index == 0 && sharedStream == null) {{
+                        toggleFocusRequester = toggleReq,
+                        retestFocusRequester = retestReq,
+                        onBarFocusChanged = { focused ->
+                            smoothBarFocused = focused
+                            onSmoothBarFocusChanged(focused)
+                        },
+                        onUserInteracted = onUserNavigatedFromFirstResult,
+                        onToggle = {
+                            onToggleAddonSmoothMode(block.addonName)
+                            runCatching { toggleReq.requestFocus() }
+                        },
+                        onRetest = {
+                            if (!isSmoothSpeedTesting) {
+                                onRetestSmoothSpeed()
+                            }
+                            runCatching { retestReq.requestFocus() }
+                        },
+                        onUpKey = if (blockIndex == 0 && sharedStream == null) {{
                             val idx = if (selectedAddonFilter == null) 1
                                       else orderedAddonNames.indexOf(selectedAddonFilter) + 2
                             onRequestChipFocus(idx)
                         }} else null
                     )
                 }
-                StreamProviderHeader(streamProviderHeader(stream, prevStream))
-                val isPartySource = partySource?.matches(stream) == true
-                StreamCard(
-                    stream = stream,
-                    showFileSizeBadges = showFileSizeBadges,
-                    showAddonLogo = showAddonLogo,
-                    badgePlacement = badgePlacement,
-                    reserveBadgeSpace = hasBadgeRules && stream.badges.isEmpty(),
-                    label = partySourceLabel.takeIf { isPartySource },
-                    smoothAssessment = smoothAssessment,
-                    onClick = { onStreamSelected(stream) },
-                    focusRequester = when {
-                        shouldRestoreFocusedStream && index == focusedStreamIndex.coerceIn(0, (streams.lastIndex).coerceAtLeast(0)) -> restoreFocusRequester
-                        else -> streamFocusRequesters.getOrPut(streamKeys[index]) { FocusRequester() }
-                    },
-                    onFocusChanged = { focused ->
-                        if (focused) {
-                            focusedStreamKey = streamKeys.getOrNull(index)
-                            onFocusedStreamKeyChanged(focusedStreamKey)
-                        }
-                        if (index == 0) {
-                            firstCardHasFocus = focused
-                        }
-                    },
-                    onUpKey = if (index == 0 && sharedStream == null && !showSmoothBarForAddon) {{
-                        val idx = if (selectedAddonFilter == null) 1
-                                  else orderedAddonNames.indexOf(selectedAddonFilter) + 2
-                        onRequestChipFocus(idx)
-                    }} else null
-                )
+            }
+            itemsIndexed(block.entries, key = { _, entry -> entry.key }) { _, entry ->
+                val index = entry.flatIndex
+                val stream = entry.stream
+                val prevStream = streams.getOrNull(index - 1)
+                val smoothAssessment = streamSmoothAssessments[SmartSmoothStreamRanker.assessmentKey(stream)]
+                Column(
+                    modifier = Modifier.padding(vertical = NuvioTheme.spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+                ) {
+                    StreamProviderHeader(streamProviderHeader(stream, prevStream))
+                    val isPartySource = partySource?.matches(stream) == true
+                    StreamCard(
+                        stream = stream,
+                        showFileSizeBadges = showFileSizeBadges,
+                        showAddonLogo = showAddonLogo,
+                        badgePlacement = badgePlacement,
+                        reserveBadgeSpace = hasBadgeRules && stream.badges.isEmpty(),
+                        label = partySourceLabel.takeIf { isPartySource },
+                        smoothAssessment = smoothAssessment,
+                        onClick = { onStreamSelected(stream) },
+                        focusRequester = when {
+                            shouldRestoreFocusedStream && index == focusedStreamIndex.coerceIn(0, (streams.lastIndex).coerceAtLeast(0)) -> restoreFocusRequester
+                            else -> streamFocusRequesters.getOrPut(entry.key) { FocusRequester() }
+                        },
+                        onFocusChanged = { focused ->
+                            if (focused) {
+                                focusedStreamKey = entry.key
+                                onFocusedStreamKeyChanged(focusedStreamKey)
+                            }
+                            if (index == 0) {
+                                firstCardHasFocus = focused
+                            }
+                        },
+                        onUpKey = if (blockIndex == 0 && index == 0 && sharedStream == null && !block.showSmoothBar) {{
+                            val idx = if (selectedAddonFilter == null) 1
+                                      else orderedAddonNames.indexOf(selectedAddonFilter) + 2
+                            onRequestChipFocus(idx)
+                        }} else null
+                    )
+                }
             }
         }
     }
@@ -1403,6 +1466,10 @@ private fun AddonSmoothBar(
     speedMbps: Double?,
     isTestingSpeed: Boolean,
     speedError: String?,
+    toggleFocusRequester: FocusRequester,
+    retestFocusRequester: FocusRequester,
+    onBarFocusChanged: (Boolean) -> Unit,
+    onUserInteracted: () -> Unit,
     onToggle: () -> Unit,
     onRetest: () -> Unit,
     onUpKey: (() -> Unit)? = null,
@@ -1410,21 +1477,37 @@ private fun AddonSmoothBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .onFocusChanged { onBarFocusChanged(it.hasFocus) }
             .padding(horizontal = NuvioTheme.spacing.xs, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
     ) {
         Card(
-            onClick = onToggle,
-            modifier = if (onUpKey != null) {
-                Modifier.onKeyEvent { event ->
-                    if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && event.key == Key.DirectionUp) {
-                        onUpKey(); true
-                    } else false
-                }
-            } else {
-                Modifier
+            onClick = {
+                onUserInteracted()
+                onToggle()
             },
+            modifier = Modifier
+                .focusRequester(toggleFocusRequester)
+                .onKeyEvent { event ->
+                    if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
+                    when (event.key) {
+                        Key.DirectionRight -> {
+                            if (enabled) runCatching { retestFocusRequester.requestFocus() }
+                            true
+                        }
+                        Key.DirectionLeft -> true
+                        Key.DirectionUp -> {
+                            if (onUpKey != null) {
+                                onUpKey()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                },
             colors = CardDefaults.colors(
                 containerColor = if (enabled) Color(0xFF14532D) else NuvioTheme.colors.BackgroundElevated,
                 focusedContainerColor = if (enabled) Color(0xFF166534) else NuvioTheme.colors.FocusBackground,
@@ -1446,7 +1529,31 @@ private fun AddonSmoothBar(
 
         if (enabled) {
             Card(
-                onClick = onRetest,
+                onClick = {
+                    onUserInteracted()
+                    onRetest()
+                },
+                modifier = Modifier
+                    .focusRequester(retestFocusRequester)
+                    .onKeyEvent { event ->
+                        if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
+                        when (event.key) {
+                            Key.DirectionLeft -> {
+                                runCatching { toggleFocusRequester.requestFocus() }
+                                true
+                            }
+                            Key.DirectionRight -> true
+                            Key.DirectionUp -> {
+                                if (onUpKey != null) {
+                                    onUpKey()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
+                    },
                 colors = CardDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundElevated,
                     focusedContainerColor = NuvioTheme.colors.FocusBackground,
