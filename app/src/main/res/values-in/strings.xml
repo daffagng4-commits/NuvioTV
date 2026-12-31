@@ -2514,5 +2514,13 @@
     <string name="player_error_choose_source_manual">Pilih Sumber Manual</string>
     <string name="player_error_no_backup_source">Tidak ada sumber cadangan lain yang tersedia.</string>
     <string name="player_error_short_placeholder_video">Sumber mengirim video error/tidak tersedia.</string>
+    <string name="cd_phone_search_qr">Ketik pencarian via HP (QR)</string>
+    <string name="search_qr_dialog_title">Ketik Pencarian via HP</string>
+    <string name="search_qr_dialog_hint">Scan QR pakai kamera HP di Wi-Fi yang sama untuk mengetik judul film.</string>
+    <string name="search_qr_dialog_loading">Menyiapkan server pencarian lokal…</string>
+    <string name="search_qr_dialog_no_wifi">Wi-Fi / LAN tidak terhubung. Sambungkan TV dan HP ke jaringan yang sama lalu coba lagi.</string>
+    <string name="search_qr_dialog_no_port">Tidak ada port lokal yang tersedia saat ini. Silakan coba lagi.</string>
+    <string name="search_qr_dialog_cd">Kode QR ketik pencarian via HP</string>
+    <string name="search_qr_dialog_close">Tutup</string>
 
 </resources>

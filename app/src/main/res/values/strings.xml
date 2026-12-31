@@ -3506,4 +3506,12 @@
     <string name="player_error_choose_source_manual">Choose Source Manually</string>
     <string name="player_error_no_backup_source">No remaining backup sources available.</string>
     <string name="player_error_short_placeholder_video">Source returned an error or unavailable placeholder video.</string>
+    <string name="cd_phone_search_qr">Type search via phone QR</string>
+    <string name="search_qr_dialog_title">Type Search via Phone</string>
+    <string name="search_qr_dialog_hint">Scan the QR code with your phone camera on the same Wi-Fi to type a movie or show title.</string>
+    <string name="search_qr_dialog_loading">Starting local search server…</string>
+    <string name="search_qr_dialog_no_wifi">Wi-Fi / LAN is not connected. Connect your TV and phone to the same network, then try again.</string>
+    <string name="search_qr_dialog_no_port">No local network port is available right now. Please try again.</string>
+    <string name="search_qr_dialog_cd">Phone search QR code</string>
+    <string name="search_qr_dialog_close">Close</string>
 </resources>

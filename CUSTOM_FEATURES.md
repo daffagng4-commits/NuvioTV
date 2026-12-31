@@ -4,7 +4,7 @@ Daftar terstruktur seluruh fitur, perbaikan besar, dan tambahan kustom yang suda
 
 - **Branch aktif:** `feat/audio-sync-vad`
 - **Basis fork upstream:** `4cb3e34` (`Merge branch 'hotfix-1.1.1'`)
-- **HEAD terakhir terverifikasi:** `813a169` + commit penyatuan tombol Playback Speed & penghapusan `+85s` (**48 commit** non-merge sejak basis fork)
+- **HEAD terakhir terverifikasi:** `877058e` + commit fitur QR Ketik & Cari via HP di Search Box (**49 commit** non-merge sejak basis fork)
 - **Terakhir diperbarui:** 2026-12-31
 
 ---
@@ -52,6 +52,7 @@ Daftar terstruktur seluruh fitur, perbaikan besar, dan tambahan kustom yang suda
 | Sub-Kategori | Fitur / Tambahan | Ringkasan Cara Kerja | Commit Utama |
 |---|---|---|---|
 | **Backup & Restore Lokal** | Backup/Restore pengaturan via **Web HP (QR LAN)** format JSON | Tanpa perlu akun/token; otomatis menyertakan toggle Mode Ramah Awam & aman (anti-leak API key Gemini di JSON) | `891968e`, `32446c2` |
+| **Pencarian via HP (QR LAN)** | Tombol ikon QR di Search Box + Web mobile lokal (`PhoneSearchConfigServer`) | Scan QR lewat kamera HP di Wi-Fi sama untuk mengetik judul film/series/anime (tombol Cari/Hapus & riwayat 8 ketikan di `localStorage` HP), otomatis tutup QR & langsung cari di TV | `feat(search)` |
 | **Cache Cleaner** | Pembersih cache **1-klik** di Settings | Menghapus cache sementara aplikasi agar penyimpanan Android TV tidak penuh | `21dd0c8` |
 | **Lokalisasi (i18n)** | Sinkronisasi string Bahasa Indonesia (`values-in`) & Inggris (`values`) | Menyamakan teks untuk fitur sync, speed test, translate, cache cleaner, dan Mode Ramah Awam | `cd9ef28`, `813a169` |
 
