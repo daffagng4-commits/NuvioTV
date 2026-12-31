@@ -2,6 +2,8 @@ package com.nuvio.tv.ui.screens.player
 
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,6 +60,27 @@ class PlaybackSpeedOptionsTest {
             assertEquals("3x", formatPlaybackSpeedLabel(3f))
         } finally {
             Locale.setDefault(original)
+        }
+    }
+
+    @Test
+    fun `unified speed control helper returns null at default speed and label otherwise`() {
+        assertFalse(isNonDefaultPlaybackSpeed(1f))
+        assertFalse(isNonDefaultPlaybackSpeed(1.0001f))
+        assertNull(playbackSpeedControlPillLabel(1f))
+        assertNull(playbackSpeedControlPillLabel(1.0001f))
+
+        listOf(
+            0.25f to "0.25x",
+            0.75f to "0.75x",
+            1.1f to "1.1x",
+            1.15f to "1.15x",
+            1.5f to "1.5x",
+            2f to "2x",
+            3f to "3x",
+        ).forEach { (speed, expected) ->
+            assertTrue("Expected non-default for $speed", isNonDefaultPlaybackSpeed(speed))
+            assertEquals(expected, playbackSpeedControlPillLabel(speed))
         }
     }
 }

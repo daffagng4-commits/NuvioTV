@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1640,7 +1641,6 @@ fun PlayerScreen(
                 onShowAudioDialog = { viewModel.onEvent(PlayerEvent.OnShowAudioOverlay) },
                 onShowSubtitleDialog = { viewModel.onEvent(PlayerEvent.OnShowSubtitleOverlay) },
                 onShowSpeedDialog = { viewModel.onEvent(PlayerEvent.OnShowSpeedDialog) },
-                onQuickSkipAnime = { viewModel.onEvent(PlayerEvent.OnQuickSkipAnime) },
                 onAutoSwitchSource = { viewModel.onEvent(PlayerEvent.OnAutoSwitchSourceFromError) },
                 onToggleAspectRatio = {
                     Log.d("PlayerScreen", "onToggleAspectRatio called - dispatching event")
@@ -2800,7 +2800,6 @@ private fun PlayerControlsOverlay(
     onShowAudioDialog: () -> Unit,
     onShowSubtitleDialog: () -> Unit,
     onShowSpeedDialog: () -> Unit,
-    onQuickSkipAnime: () -> Unit = {},
     onAutoSwitchSource: () -> Unit = {},
     onToggleAspectRatio: () -> Unit,
     onSwitchPlayerEngine: () -> Unit,
@@ -3110,9 +3109,10 @@ private fun PlayerControlsOverlay(
                         )
                     }
 
-                    if (abs(uiState.playbackSpeed - 1f) >= 0.001f) {
-                        ActiveSpeedPill(
-                            label = formatPlaybackSpeedLabel(uiState.playbackSpeed),
+                    if (!isLivePlayback) {
+                        PlaybackSpeedControlButton(
+                            speed = uiState.playbackSpeed,
+                            contentDescription = stringResource(R.string.cd_playback_speed),
                             onClick = onShowSpeedDialog,
                             upFocusRequester = progressUpTarget,
                             onDownKey = onHideControls,
@@ -3135,25 +3135,6 @@ private fun PlayerControlsOverlay(
                             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ControlButton(
-                                icon = Icons.Default.Speed,
-                                contentDescription = stringResource(R.string.cd_playback_speed),
-                                onClick = {
-                                    onShowSpeedDialog()
-                                },
-                                upFocusRequester = progressUpTarget,
-                                onDownKey = onHideControls,
-                                onFocused = onResetHideTimer
-                            )
-                            if (!isLivePlayback) {
-                                ActiveSpeedPill(
-                                    label = stringResource(R.string.player_quick_skip_85s),
-                                    onClick = onQuickSkipAnime,
-                                    upFocusRequester = progressUpTarget,
-                                    onDownKey = onHideControls,
-                                    onFocused = onResetHideTimer
-                                )
-                            }
                             ControlButton(
                                 icon = Icons.Default.AspectRatio,
                                 iconPainter = customAspectPainter,
@@ -3435,19 +3416,30 @@ private fun ControlButton(
 }
 
 @Composable
-private fun ActiveSpeedPill(
-    label: String,
+private fun PlaybackSpeedControlButton(
+    speed: Float,
+    contentDescription: String,
     onClick: () -> Unit,
     upFocusRequester: FocusRequester? = null,
     onDownKey: (() -> Unit)? = null,
     onFocused: (() -> Unit)? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val pillLabel = playbackSpeedControlPillLabel(speed)
+    val isNonDefault = pillLabel != null
 
     Card(
         onClick = onClick,
         modifier = Modifier
-            .height(36.dp)
+            .height(NuvioTheme.spacing.xxxl)
+            .widthIn(min = NuvioTheme.spacing.xxxl)
+            .semantics {
+                this.contentDescription = if (pillLabel != null) {
+                    "$contentDescription: $pillLabel"
+                } else {
+                    contentDescription
+                }
+            }
             .then(
                 if (upFocusRequester != null) {
                     Modifier.focusProperties { up = upFocusRequester }
@@ -3481,7 +3473,7 @@ private fun ActiveSpeedPill(
                 if (it.isFocused) onFocused?.invoke()
             },
         colors = CardDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.18f),
+            containerColor = if (isNonDefault) Color.White.copy(alpha = 0.18f) else Color.Transparent,
             focusedContainerColor = Color.White,
             contentColor = Color.White,
             focusedContentColor = Color.Black
@@ -3491,17 +3483,28 @@ private fun ActiveSpeedPill(
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .padding(horizontal = 12.dp),
+                .widthIn(min = NuvioTheme.spacing.xxxl)
+                .padding(horizontal = if (isNonDefault) 12.dp else 0.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = if (isFocused) Color.Black else Color.White,
-                maxLines = 1
-            )
+            if (pillLabel != null) {
+                Text(
+                    text = pillLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = if (isFocused) Color.Black else Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Speed,
+                    contentDescription = null,
+                    tint = if (isFocused) Color.Black else Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 }

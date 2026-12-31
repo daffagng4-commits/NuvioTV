@@ -143,15 +143,3 @@ internal fun mergeSkipIntervals(
         .filter { segmentCategory(it.type) == null }
     return chosen.values.toList() + uncategorized
 }
-
-internal const val QUICK_SKIP_ANIME_MS: Long = 85_000L
-
-internal fun computeQuickSkipTargetMs(
-    currentPositionMs: Long,
-    durationMs: Long,
-    deltaMs: Long = QUICK_SKIP_ANIME_MS,
-): Long {
-    val base = currentPositionMs.coerceAtLeast(0L)
-    val maxDuration = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
-    return (base + deltaMs).coerceAtLeast(0L).coerceAtMost(maxDuration)
-}

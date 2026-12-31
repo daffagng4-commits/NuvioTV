@@ -259,13 +259,4 @@ class ChapterSkipIntervalsTest {
         val intervals = ChapterSkipIntervals.fromChapters(chapters, durationMs)
         assertTrue(intervals.isEmpty())
     }
-
-    @Test
-    fun `quick skip 85s advances and clamps to video duration`() {
-        assertEquals(85_000L, computeQuickSkipTargetMs(0L, 1_440_000L))
-        assertEquals(175_000L, computeQuickSkipTargetMs(90_000L, 1_440_000L))
-        assertEquals(1_440_000L, computeQuickSkipTargetMs(1_400_000L, 1_440_000L))
-        assertEquals(85_000L, computeQuickSkipTargetMs(-5_000L, 1_440_000L))
-        assertEquals(100_000L, computeQuickSkipTargetMs(15_000L, 0L))
-    }
 }

@@ -390,7 +390,6 @@ sealed class PlayerEvent {
     data object OnHideDisplayModeInfo : PlayerEvent()
     data object OnDismissPauseOverlay : PlayerEvent()
     data object OnSkipIntro : PlayerEvent()
-    data object OnQuickSkipAnime : PlayerEvent()
     data object OnDismissSkipIntro : PlayerEvent()
     data object OnPlayNextEpisode : PlayerEvent()
     data object OnDismissNextEpisodeCard : PlayerEvent()
@@ -450,6 +449,12 @@ internal fun formatPlaybackSpeedLabel(speed: Float): String {
         else -> String.format(Locale.US, "%d.%02dx", whole, frac)
     }
 }
+
+internal fun isNonDefaultPlaybackSpeed(speed: Float): Boolean =
+    abs(speed - 1f) >= 0.001f
+
+internal fun playbackSpeedControlPillLabel(speed: Float): String? =
+    if (isNonDefaultPlaybackSpeed(speed)) formatPlaybackSpeedLabel(speed) else null
 
 data class StreamInfoData(
     // Stream source

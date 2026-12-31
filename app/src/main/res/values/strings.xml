@@ -3472,8 +3472,6 @@
     <string name="autoplay_auto_failover_stream">Auto-failover stream</string>
     <string name="autoplay_auto_failover_stream_sub">Automatically try the next playable source if startup fails or buffers over 10 seconds</string>
     <string name="player_stream_failover_toast">Stream bermasalah, beralih ke sumber berikutnya...</string>
-    <string name="player_quick_skip_85s">+85s</string>
-    <string name="cd_quick_skip_85s">Skip forward 85 seconds (OP/ED)</string>
     <string name="audio_sound_preset_title">Sound Preset (1-Click)</string>
     <string name="audio_sound_preset_sub">Quickly switch Night Mode and Dialogue Boost</string>
     <string name="audio_sound_preset_chip">Preset: %1$s</string>

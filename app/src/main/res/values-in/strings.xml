@@ -2480,8 +2480,6 @@
     <string name="autoplay_auto_failover_stream">Auto-failover stream</string>
     <string name="autoplay_auto_failover_stream_sub">Otomatis coba sumber berikutnya jika gagal mulai atau buffering lebih dari 10 detik</string>
     <string name="player_stream_failover_toast">Stream bermasalah, beralih ke sumber berikutnya...</string>
-    <string name="player_quick_skip_85s">+85d</string>
-    <string name="cd_quick_skip_85s">Lompat maju 85 detik (OP/ED)</string>
     <string name="audio_sound_preset_title">Preset Suara (1-Klik)</string>
     <string name="audio_sound_preset_sub">Ganti cepat Mode Malam dan Penguat Dialog</string>
     <string name="audio_sound_preset_chip">Preset: %1$s</string>
