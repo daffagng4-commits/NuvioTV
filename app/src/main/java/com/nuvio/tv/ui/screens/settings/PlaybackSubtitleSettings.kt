@@ -64,6 +64,7 @@ internal fun PlaybackSubtitlesSection(
     )
     autoSyncSettingsItems(enabled = enabled) // AutoSync hook
     audioSyncSettingsItems(enabled = enabled)
+    subtitleTranslateSettingsItems(enabled = enabled)
 
     SettingsToggleRow(
         title = stringResource(R.string.sub_use_forced_subtitles),

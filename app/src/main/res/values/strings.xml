@@ -3694,4 +3694,27 @@
     <string name="player_error_choose_source_manual">Choose Source Manually</string>
     <string name="player_error_no_backup_source">No remaining backup sources available.</string>
     <string name="player_error_short_placeholder_video">Source returned an error or unavailable placeholder video.</string>
+    <string name="sub_translate_toggle_title">Auto-Translate Subtitles to Indonesian</string>
+    <string name="sub_translate_toggle_desc">Automatically translates English/foreign subtitles to Indonesian using Gemini Flash with ML Kit offline fallback</string>
+    <string name="sub_translate_engine_title">Translation Engine (Gemini / ML Kit)</string>
+    <string name="sub_translate_model_not_downloaded">Offline model (~30 MB) downloads automatically on first use</string>
+    <string name="sub_translate_model_downloading">Downloading offline Indonesian model…</string>
+    <string name="sub_translate_model_ready">Offline Indonesian model ready</string>
+    <string name="sub_translate_model_error">Offline model download failed; retrying when needed</string>
+    <string name="sub_translate_qr_title">Setup Gemini API Key (Phone)</string>
+    <string name="sub_translate_qr_cd">QR code to configure Gemini API key</string>
+    <string name="sub_translate_qr_hint">Scan with your phone on the same Wi-Fi/LAN to paste a free Gemini API key or switch back to offline ML Kit.</string>
+    <string name="sub_translate_qr_close">Close</string>
+    <string name="sub_translate_quick_button">Translate to ID</string>
+    <string name="sub_translate_badge_downloading">Downloading ID model…</string>
+    <string name="sub_translate_badge_gemini_progress">AI (Gemini) %1$d%%</string>
+    <string name="sub_translate_badge_mlkit_progress">Offline (ML Kit) %1$d%%</string>
+    <string name="sub_translate_badge_gemini_active">AI Translated (Gemini)</string>
+    <string name="sub_translate_badge_mlkit_active">Offline Translated (ML Kit)</string>
+    <string name="sub_translate_badge_preparing_mlkit">Preparing ML Kit…</string>
+    <string name="sub_translate_badge_preparing_gemini">Preparing Gemini…</string>
+    <string name="sub_translate_badge_mlkit_live">Offline ML Kit (Live • %1$d lines)</string>
+    <string name="sub_translate_badge_gemini_live">AI Gemini (Live • %1$d lines)</string>
+    <string name="sub_translate_toast_downloading">Downloading offline translation model (~30 MB)…</string>
+    <string name="sub_translate_toast_model_ready">Offline translation model ready.</string>
 </resources>

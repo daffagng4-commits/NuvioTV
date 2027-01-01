@@ -619,6 +619,7 @@ dependencies {
     }
 
     implementation(libs.gson)
+    implementation(libs.mlkit.translate)
 
     add("fullImplementation", files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
     add("fullImplementation", libs.jsoup)
