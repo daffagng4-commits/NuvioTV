@@ -55,10 +55,10 @@ internal class AudioSubtitleSyncController(
     private val appContext = context.applicationContext
     private val timeline = SpeechTimeline()
     private val aligner: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread({
+        newGuardedAudioSyncThread("NuvioAudioSyncAlign") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             runnable.run()
-        }, "NuvioAudioSyncAlign").apply { isDaemon = true }
+        }
     }
     private val alignRunning = AtomicBoolean(false)
     private val sessionRequest = AtomicInteger(0)
@@ -91,29 +91,29 @@ internal class AudioSubtitleSyncController(
     )
 
     private val fetchPool: ExecutorService = Executors.newFixedThreadPool(3) { runnable ->
-        Thread({
+        newGuardedAudioSyncThread("NuvioAudioSyncFetch") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             runnable.run()
-        }, "NuvioAudioSyncFetch").apply { isDaemon = true }
+        }
     }
 
     // English references recognition waits for. Kept apart from [fetchPool], which can hold a dozen
     // same-language alternatives, so recognition never queues behind them. One thread per reference
     // used, so a slow host holds up only its own file. Threads start on first use.
     private val referenceFetchPool: ExecutorService = Executors.newFixedThreadPool(MAX_REFERENCES) { runnable ->
-        Thread({
+        newGuardedAudioSyncThread("NuvioAudioSyncReference") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             runnable.run()
-        }, "NuvioAudioSyncReference").apply { isDaemon = true }
+        }
     }
 
     // Model initialization must not queue behind subtitle HTTP requests. Keep its existing
     // background priority so loading does not take CPU priority over video playback.
     private val recognizerLoader: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread({
+        newGuardedAudioSyncThread("NuvioAsrLoad") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             runnable.run()
-        }, "NuvioAsrLoad").apply { isDaemon = true }
+        }
     }
     private val recognizerLock = Any()
     @Volatile private var recognizerQueueMs = 0L
@@ -423,10 +423,7 @@ internal class AudioSubtitleSyncController(
             spotDeclined = true
             return
         }
-        Thread({ sampleSpots(source, current) }, "NuvioAudioSyncSpots").apply {
-            isDaemon = true
-            start()
-        }
+        startAudioSyncThread("NuvioAudioSyncSpots") { sampleSpots(source, current) }
     }
 
     private fun sampleSpots(source: SpotSource, current: Session) {
