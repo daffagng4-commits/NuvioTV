@@ -132,6 +132,8 @@ class StreamScreenViewModel @Inject constructor(
     private var streamBadgePresentationRequestId = 0L
     private var badgedAddonNames: Set<String> = emptySet()
     private var playbackMetaVideos: List<Video>? = null
+    private var cachedSmoothDeviceProfile: DeviceCapabilityProfile? = null
+    private var smoothSpeedJob: Job? = null
 
     private val embeddedStreamGroupName: String by lazy {
         context.getString(R.string.stream_embedded_group)
@@ -271,11 +273,14 @@ class StreamScreenViewModel @Inject constructor(
                         }
                         val updatedAllStreams = updatedAddonStreams.flattenInSearchOrder()
                         val currentFilter = state.selectedAddonFilter
-                        val fullFiltered = groupStreamsByProvider(if (currentFilter == null) {
-                            updatedAllStreams
-                        } else {
-                            updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                        })
+                        val presented = buildPresentedStreams(
+                            allStreams = updatedAllStreams,
+                            selectedAddonFilter = currentFilter,
+                            smoothEnabledAddons = state.smoothEnabledAddons,
+                            measuredSpeedMbps = state.smoothSpeedMbps,
+                            runtimeMinutes = state.runtime,
+                        )
+                        val fullFiltered = presented.streams
                         streamFilterFullList = fullFiltered
                         val pageEnd = state.filteredStreams.size
                             .coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -284,7 +289,8 @@ class StreamScreenViewModel @Inject constructor(
                             addonStreams = updatedAddonStreams,
                             allStreams = updatedAllStreams,
                             filteredStreams = if (pageEnd >= fullFiltered.size) fullFiltered
-                                else fullFiltered.subList(0, pageEnd)
+                                else fullFiltered.subList(0, pageEnd),
+                            streamSmoothAssessments = presented.assessments,
                         )
                     }
                 }
@@ -347,6 +353,8 @@ class StreamScreenViewModel @Inject constructor(
     fun onEvent(event: StreamScreenEvent) {
         when (event) {
             is StreamScreenEvent.OnAddonFilterSelected -> filterByAddon(event.addonName)
+            is StreamScreenEvent.OnToggleAddonSmoothMode -> toggleAddonSmoothMode(event.addonName)
+            StreamScreenEvent.OnRetestSmoothSpeed -> retestSmoothSpeed()
             is StreamScreenEvent.OnStreamSelected -> {
                 usenetSelectionStarted = true
                 cancelStreamsLoad()
@@ -721,11 +729,14 @@ class StreamScreenViewModel @Inject constructor(
                 }
 
                 val currentFilter = _uiState.value.selectedAddonFilter?.takeIf { it in availableAddons }
-                val fullFiltered = groupStreamsByProvider(if (currentFilter == null) {
-                    allStreams
-                } else {
-                    allStreams.filter { it.addonGroupName == currentFilter }
-                })
+                val presented = buildPresentedStreams(
+                    allStreams = allStreams,
+                    selectedAddonFilter = currentFilter,
+                    smoothEnabledAddons = _uiState.value.smoothEnabledAddons,
+                    measuredSpeedMbps = _uiState.value.smoothSpeedMbps,
+                    runtimeMinutes = _uiState.value.runtime,
+                )
+                val fullFiltered = presented.streams
                 streamFilterFullList = fullFiltered
                 val currentPageSize = _uiState.value.filteredStreams.size
                 val isFirstLoad = currentPageSize == 0
@@ -743,6 +754,7 @@ class StreamScreenViewModel @Inject constructor(
                         filteredStreams = paginatedStreams,
                         selectedAddonFilter = currentFilter,
                         availableAddons = availableAddons,
+                        streamSmoothAssessments = presented.assessments,
                         sourceChips = mergeSourceChipStatuses(
                             existing = _uiState.value.sourceChips,
                             succeededNames = mergedAddonStreams.map { it.addonName }
@@ -836,11 +848,14 @@ class StreamScreenViewModel @Inject constructor(
                                     addonStreams.streams
                                 }
                                 val currentFilter = state.selectedAddonFilter
-                                val fullFiltered = groupStreamsByProvider(if (currentFilter == null) {
-                                    updatedAllStreams
-                                } else {
-                                    updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                                })
+                                val presented = buildPresentedStreams(
+                                    allStreams = updatedAllStreams,
+                                    selectedAddonFilter = currentFilter,
+                                    smoothEnabledAddons = state.smoothEnabledAddons,
+                                    measuredSpeedMbps = state.smoothSpeedMbps,
+                                    runtimeMinutes = state.runtime,
+                                )
+                                val fullFiltered = presented.streams
                                 streamFilterFullList = fullFiltered
                                 val pageEnd = state.filteredStreams.size
                                     .coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -849,7 +864,8 @@ class StreamScreenViewModel @Inject constructor(
                                     addonStreams = updatedGroups,
                                     allStreams = updatedAllStreams,
                                     filteredStreams = if (pageEnd >= fullFiltered.size) fullFiltered
-                                        else fullFiltered.subList(0, pageEnd)
+                                        else fullFiltered.subList(0, pageEnd),
+                                    streamSmoothAssessments = presented.assessments,
                                 )
                             }
                         }
@@ -1356,11 +1372,14 @@ class StreamScreenViewModel @Inject constructor(
             if (state.selectedAddonFilter == addonName) {
                 return@updateUiStateIfChanged state
             }
-            val fullFiltered = groupStreamsByProvider(if (addonName == null) {
-                state.allStreams
-            } else {
-                state.allStreams.filter { it.addonGroupName == addonName }
-            })
+            val presented = buildPresentedStreams(
+                allStreams = state.allStreams,
+                selectedAddonFilter = addonName,
+                smoothEnabledAddons = state.smoothEnabledAddons,
+                measuredSpeedMbps = state.smoothSpeedMbps,
+                runtimeMinutes = state.runtime,
+            )
+            val fullFiltered = presented.streams
             streamFilterFullList = fullFiltered
             val paginatedStreams = if (fullFiltered.size > STREAM_FILTER_PAGE_SIZE) {
                 fullFiltered.subList(0, STREAM_FILTER_PAGE_SIZE)
@@ -1369,8 +1388,163 @@ class StreamScreenViewModel @Inject constructor(
             }
             state.copy(
                 selectedAddonFilter = addonName,
-                filteredStreams = paginatedStreams
+                filteredStreams = paginatedStreams,
+                streamSmoothAssessments = presented.assessments,
             )
+        }
+    }
+
+    private fun buildPresentedStreams(
+        allStreams: List<Stream>,
+        selectedAddonFilter: String?,
+        smoothEnabledAddons: Set<String>,
+        measuredSpeedMbps: Double?,
+        runtimeMinutes: Int?,
+    ): RankedAddonStreams {
+        val scoped = if (selectedAddonFilter == null) {
+            allStreams
+        } else {
+            allStreams.filter { it.addonGroupName == selectedAddonFilter }
+        }
+        if (smoothEnabledAddons.isEmpty()) {
+            return RankedAddonStreams(
+                streams = groupStreamsByProvider(scoped),
+                assessments = emptyMap(),
+            )
+        }
+        val device = cachedSmoothDeviceProfile ?: return RankedAddonStreams(
+            streams = groupStreamsByProvider(scoped),
+            assessments = emptyMap(),
+        )
+        val mergedAssessments = LinkedHashMap<String, StreamSmoothAssessment>()
+        val resultStreams = ArrayList<Stream>(scoped.size)
+        val groupedByAddon = scoped.groupBy { it.addonGroupName }
+        for ((addonName, addonStreams) in groupedByAddon) {
+            if (addonName in smoothEnabledAddons && SmartSmoothStreamRanker.isVideoAddon(addonStreams)) {
+                val ranked = SmartSmoothStreamRanker.rankAddonStreams(
+                    streams = addonStreams,
+                    device = device,
+                    measuredSpeedMbps = measuredSpeedMbps,
+                    fallbackRuntimeMinutes = runtimeMinutes,
+                )
+                resultStreams.addAll(ranked.streams)
+                mergedAssessments.putAll(ranked.assessments)
+            } else {
+                resultStreams.addAll(groupStreamsByProvider(addonStreams))
+            }
+        }
+        return RankedAddonStreams(
+            streams = resultStreams,
+            assessments = mergedAssessments,
+        )
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun toggleAddonSmoothMode(addonName: String) {
+        val currentEnabled = _uiState.value.smoothEnabledAddons
+        if (addonName in currentEnabled) {
+            val nextEnabled = currentEnabled - addonName
+            updateUiStateIfChanged { state ->
+                val presented = buildPresentedStreams(
+                    allStreams = state.allStreams,
+                    selectedAddonFilter = state.selectedAddonFilter,
+                    smoothEnabledAddons = nextEnabled,
+                    measuredSpeedMbps = state.smoothSpeedMbps,
+                    runtimeMinutes = state.runtime,
+                )
+                streamFilterFullList = presented.streams
+                val pageEnd = state.filteredStreams.size
+                    .coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(presented.streams.size))
+                    .coerceAtMost(presented.streams.size)
+                state.copy(
+                    smoothEnabledAddons = nextEnabled,
+                    filteredStreams = if (pageEnd >= presented.streams.size) presented.streams
+                        else presented.streams.subList(0, pageEnd),
+                    streamSmoothAssessments = presented.assessments,
+                )
+            }
+            return
+        }
+
+        val nextEnabled = currentEnabled + addonName
+        viewModelScope.launch {
+            val settings = playerSettingsDataStore.playerSettings.first()
+            val dvConversionEnabled = settings.dv7HandlingMode != com.nuvio.tv.data.local.Dv7HandlingMode.OFF
+            val profile = DeviceCapabilityInspector.inspect(context, dvConversionEnabled)
+            cachedSmoothDeviceProfile = profile
+
+            updateUiStateIfChanged { state ->
+                val presented = buildPresentedStreams(
+                    allStreams = state.allStreams,
+                    selectedAddonFilter = state.selectedAddonFilter,
+                    smoothEnabledAddons = nextEnabled,
+                    measuredSpeedMbps = state.smoothSpeedMbps,
+                    runtimeMinutes = state.runtime,
+                )
+                streamFilterFullList = presented.streams
+                val pageEnd = state.filteredStreams.size
+                    .coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(presented.streams.size))
+                    .coerceAtMost(presented.streams.size)
+                state.copy(
+                    smoothEnabledAddons = nextEnabled,
+                    filteredStreams = if (pageEnd >= presented.streams.size) presented.streams
+                        else presented.streams.subList(0, pageEnd),
+                    streamSmoothAssessments = presented.assessments,
+                    smoothSpeedError = null,
+                )
+            }
+            runSmoothSpeedProbe(forceRefresh = false, preferredAddonName = addonName)
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun retestSmoothSpeed() {
+        if (_uiState.value.smoothEnabledAddons.isEmpty()) return
+        runSmoothSpeedProbe(forceRefresh = true, preferredAddonName = _uiState.value.selectedAddonFilter)
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun runSmoothSpeedProbe(
+        forceRefresh: Boolean,
+        preferredAddonName: String?,
+    ) {
+        if (!forceRefresh && smoothSpeedJob?.isActive == true) return
+        smoothSpeedJob?.cancel()
+        smoothSpeedJob = viewModelScope.launch {
+            updateUiStateIfChanged { it.copy(isSmoothSpeedTesting = true, smoothSpeedError = null) }
+            val probeUrl = _uiState.value.allStreams
+                .firstOrNull { stream ->
+                    (preferredAddonName == null || stream.addonGroupName == preferredAddonName) &&
+                        !stream.getStreamUrl().isNullOrBlank() &&
+                        !stream.isTorrent()
+                }?.getStreamUrl()
+            val speed = SmoothSpeedProbe.measureOrCached(
+                context = context,
+                candidateUrl = probeUrl,
+                forceRefresh = forceRefresh,
+            )
+            updateUiStateIfChanged { state ->
+                val effectiveSpeed = speed ?: state.smoothSpeedMbps
+                val presented = buildPresentedStreams(
+                    allStreams = state.allStreams,
+                    selectedAddonFilter = state.selectedAddonFilter,
+                    smoothEnabledAddons = state.smoothEnabledAddons,
+                    measuredSpeedMbps = effectiveSpeed,
+                    runtimeMinutes = state.runtime,
+                )
+                streamFilterFullList = presented.streams
+                val pageEnd = state.filteredStreams.size
+                    .coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(presented.streams.size))
+                    .coerceAtMost(presented.streams.size)
+                state.copy(
+                    isSmoothSpeedTesting = false,
+                    smoothSpeedMbps = effectiveSpeed,
+                    smoothSpeedError = if (effectiveSpeed == null) "Gagal uji speed" else null,
+                    filteredStreams = if (pageEnd >= presented.streams.size) presented.streams
+                        else presented.streams.subList(0, pageEnd),
+                    streamSmoothAssessments = presented.assessments,
+                )
+            }
         }
     }
 

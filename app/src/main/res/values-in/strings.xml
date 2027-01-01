@@ -3476,5 +3476,9 @@
     <string name="tmdb_api_key_qr_no_wifi">Wi-Fi / LAN tidak terhubung. Sambungkan TV dan HP ke jaringan yang sama lalu coba lagi.</string>
     <string name="tmdb_api_key_qr_no_port">Tidak ada port lokal yang tersedia saat ini. Silakan coba lagi.</string>
     <string name="tmdb_api_key_qr_close">Tutup</string>
+    <string name="stream_smooth_toggle_off">⚡ Lancar (%1$s)</string>
+    <string name="stream_smooth_toggle_on">⚡ Lancar AKTIF (%1$s)</string>
+    <string name="stream_smooth_retest">↻ Uji Speed</string>
+    <string name="stream_smooth_testing">Menguji speed…</string>
 
 </resources>

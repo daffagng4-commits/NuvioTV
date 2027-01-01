@@ -155,39 +155,6 @@ private fun ConnectionStatusBadge(type: NetworkConnectionKind) {
     }
 }
 
-private suspend fun fetchFastComUrls(context: android.content.Context): List<String> = withContext(Dispatchers.IO) {
-    // 1. Load fast.com page to find the app JS bundle URL
-    val html = (URL("https://fast.com").openConnection() as HttpURLConnection).run {
-        connectTimeout = 10_000
-        readTimeout = 15_000
-        setRequestProperty("User-Agent", "Mozilla/5.0")
-        inputStream.bufferedReader().use { it.readText() }.also { disconnect() }
-    }
-    val scriptPath = Regex("""<script src="(/app[^"]+\.js)"""").find(html)?.groupValues?.get(1)
-        ?: throw Exception(context.getString(com.nuvio.tv.R.string.network_fast_error_script_path_missing))
-
-    // 2. Extract the API token from the JS bundle
-    val js = (URL("https://fast.com$scriptPath").openConnection() as HttpURLConnection).run {
-        connectTimeout = 10_000
-        readTimeout = 30_000
-        setRequestProperty("User-Agent", "Mozilla/5.0")
-        inputStream.bufferedReader().use { it.readText() }.also { disconnect() }
-    }
-    val token = Regex("""token:"([^"]+)"""").find(js)?.groupValues?.get(1)
-        ?: throw Exception(context.getString(com.nuvio.tv.R.string.network_fast_error_token_missing))
-
-    // 3. Fetch CDN URLs from the speed-test API
-    val apiJson = (URL("https://api.fast.com/netflix/speedtest/v2?https=true&token=$token&urlCount=15")
-        .openConnection() as HttpURLConnection).run {
-        connectTimeout = 5_000
-        readTimeout = 10_000
-        setRequestProperty("User-Agent", "Mozilla/5.0")
-        inputStream.bufferedReader().use { it.readText() }.also { disconnect() }
-    }
-    val targets = JSONObject(apiJson).getJSONArray("targets")
-    (0 until targets.length()).map { targets.getJSONObject(it).getString("url") }
-}
-
 @Composable
 fun AdvancedSettingsContent(
     initialFocusRequester: FocusRequester? = null,
@@ -342,60 +309,16 @@ fun AdvancedSettingsContent(
 
             try {
                 // ── Latency: average 3 round-trips to Cloudflare ─────────────
-                var totalMs = 0L
-                withContext(Dispatchers.IO) {
-                    repeat(3) {
-                        val conn = URL("https://cloudflare.com/cdn-cgi/trace")
-                            .openConnection() as HttpURLConnection
-                        conn.requestMethod = "GET"
-                        conn.connectTimeout = 5_000
-                        conn.readTimeout = 5_000
-                        val t0 = System.currentTimeMillis()
-                        conn.connect()
-                        conn.inputStream.use { it.read() }
-                        totalMs += System.currentTimeMillis() - t0
-                        conn.disconnect()
-                    }
-                }
-                latencyMs = totalMs / 3
+                val measuredLatency = com.nuvio.tv.core.network.FastComSpeedTester.measureLatencyMs()
+                latencyMs = measuredLatency
 
-                // ── Download: parallel streams from fast.com for 10 s ────────
+                // ── Download: parallel streams from fast.com (shared 20m cache) ──
                 testState = NetworkTestState.TestingDownload
-                val (totalBytes, elapsed) = withContext(Dispatchers.IO) {
-                    val urls = fetchFastComUrls(context)
-                    val deadline = System.currentTimeMillis() + 10_000L
-                    val startTime = System.currentTimeMillis()
-
-                    // Open 4 connections per URL → 60 parallel streams total
-                    val streams = urls.flatMap { url -> List(4) { url } }
-                    coroutineScope {
-                        val jobs = streams.map { url ->
-                            async {
-                                var bytes = 0L
-                                val buf = ByteArray(65536)
-                                try {
-                                    val conn = URL(url).openConnection() as HttpURLConnection
-                                    conn.connectTimeout = 5_000
-                                    conn.readTimeout = 15_000
-                                    conn.connect()
-                                    conn.inputStream.use { stream ->
-                                        var read: Int = 0
-                                        while (System.currentTimeMillis() < deadline &&
-                                            stream.read(buf).also { read = it } != -1
-                                        ) {
-                                            bytes += read
-                                        }
-                                    }
-                                    conn.disconnect()
-                                } catch (_: Exception) {}
-                                bytes
-                            }
-                        }
-                        val total = jobs.awaitAll().sum()
-                        Pair(total, System.currentTimeMillis() - startTime)
-                    }
-                }
-                downloadMbps = if (elapsed > 0) (totalBytes * 8.0) / (elapsed * 1000.0) else 0.0
+                downloadMbps = com.nuvio.tv.core.network.FastComSpeedTester.measureFullDownloadMbps(
+                    context = context,
+                    latencyMs = measuredLatency,
+                    forceRefresh = true,
+                )
                 testState = NetworkTestState.Done
 
             } catch (e: Exception) {

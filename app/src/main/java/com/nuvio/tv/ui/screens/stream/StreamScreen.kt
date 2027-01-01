@@ -560,6 +560,15 @@ fun StreamScreen(
                     },
                     onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
                     onExpandStreams = { viewModel.expandFilteredStreamsIfNeeded() },
+                    smoothEnabledAddons = uiState.smoothEnabledAddons,
+                    smoothSpeedMbps = uiState.smoothSpeedMbps,
+                    isSmoothSpeedTesting = uiState.isSmoothSpeedTesting,
+                    smoothSpeedError = uiState.smoothSpeedError,
+                    streamSmoothAssessments = uiState.streamSmoothAssessments,
+                    onToggleAddonSmoothMode = { addonName ->
+                        viewModel.onEvent(StreamScreenEvent.OnToggleAddonSmoothMode(addonName))
+                    },
+                    onRetestSmoothSpeed = { viewModel.onEvent(StreamScreenEvent.OnRetestSmoothSpeed) },
                     hazeState = streamHazeState,
                     modifier = Modifier
                         .weight(0.6f)
@@ -830,6 +839,13 @@ private fun RightStreamSection(
     onRestoreFocusedStreamHandled: () -> Unit,
     onRetry: () -> Unit,
     onExpandStreams: () -> Unit = {},
+    smoothEnabledAddons: Set<String> = emptySet(),
+    smoothSpeedMbps: Double? = null,
+    isSmoothSpeedTesting: Boolean = false,
+    smoothSpeedError: String? = null,
+    streamSmoothAssessments: Map<String, StreamSmoothAssessment> = emptyMap(),
+    onToggleAddonSmoothMode: (String) -> Unit = {},
+    onRetestSmoothSpeed: () -> Unit = {},
     hazeState: HazeState?,
     modifier: Modifier = Modifier
 ) {
@@ -837,6 +853,7 @@ private fun RightStreamSection(
     var enter by remember { mutableStateOf(false) }
     var firstStreamFocusRequestId by remember { mutableStateOf(0) }
     var listHasFocus by remember { mutableStateOf(false) }
+    var smoothBarHasFocus by remember { mutableStateOf(false) }
     var focusedStreamKeyInList by remember { mutableStateOf<String?>(null) }
     var userMovedFromFirstResult by remember { mutableStateOf(shouldRestoreFocusedStream) }
     var firstResultFocusAssigned by remember { mutableStateOf(shouldRestoreFocusedStream) }
@@ -895,8 +912,8 @@ private fun RightStreamSection(
         }
     }
     var trackedFirstStreamKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(firstStreamKey, selectedAddonFilter, listHasFocus) {
-        if (selectedAddonFilter != null) {
+    LaunchedEffect(firstStreamKey, selectedAddonFilter, listHasFocus, smoothBarHasFocus) {
+        if (selectedAddonFilter != null || smoothBarHasFocus) {
             trackedFirstStreamKey = firstStreamKey
             return@LaunchedEffect
         }
@@ -1048,7 +1065,15 @@ private fun RightStreamSection(
                                 },
                                 onFocusedStreamKeyChanged = { focusedStreamKeyInList = it },
                                 onFocusChanged = { listHasFocus = it },
-                                onExpandStreams = onExpandStreams
+                                onSmoothBarFocusChanged = { smoothBarHasFocus = it },
+                                onExpandStreams = onExpandStreams,
+                                smoothEnabledAddons = smoothEnabledAddons,
+                                smoothSpeedMbps = smoothSpeedMbps,
+                                isSmoothSpeedTesting = isSmoothSpeedTesting,
+                                smoothSpeedError = smoothSpeedError,
+                                streamSmoothAssessments = streamSmoothAssessments,
+                                onToggleAddonSmoothMode = onToggleAddonSmoothMode,
+                                onRetestSmoothSpeed = onRetestSmoothSpeed
                             )
                         }
                     }
@@ -1169,7 +1194,15 @@ private fun StreamsList(
     onUserNavigatedFromFirstResult: () -> Unit = {},
     onFocusedStreamKeyChanged: (String?) -> Unit = {},
     onFocusChanged: (Boolean) -> Unit = {},
-    onExpandStreams: () -> Unit = {}
+    onSmoothBarFocusChanged: (Boolean) -> Unit = {},
+    onExpandStreams: () -> Unit = {},
+    smoothEnabledAddons: Set<String> = emptySet(),
+    smoothSpeedMbps: Double? = null,
+    isSmoothSpeedTesting: Boolean = false,
+    smoothSpeedError: String? = null,
+    streamSmoothAssessments: Map<String, StreamSmoothAssessment> = emptyMap(),
+    onToggleAddonSmoothMode: (String) -> Unit = {},
+    onRetestSmoothSpeed: () -> Unit = {}
 ) {
     val isRtl = isRtlLayout()
     val lastKeyRepeatDispatchRef = remember { java.util.concurrent.atomic.AtomicLong(0L) }
@@ -1191,6 +1224,35 @@ private fun StreamsList(
         streamFocusRequesters.keys.retainAll(validKeys)
     }
     var firstCardHasFocus by remember(firstStreamKey) { mutableStateOf(false) }
+    var smoothBarFocused by remember { mutableStateOf(false) }
+    val smoothToggleRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val smoothRetestRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val addonBlocks = remember(streams, streamKeys) {
+        data class Entry(val flatIndex: Int, val key: String, val stream: Stream)
+        data class Block(val addonName: String, val blockKey: String, val showSmoothBar: Boolean, val entries: List<Entry>)
+        val blocks = mutableListOf<Block>()
+        val seenAddons = mutableMapOf<String, Int>()
+        var i = 0
+        while (i < streams.size) {
+            val addon = streams[i].addonGroupName
+            val entries = mutableListOf<Entry>()
+            while (i < streams.size && streams[i].addonGroupName == addon) {
+                entries += Entry(flatIndex = i, key = streamKeys[i], stream = streams[i])
+                i++
+            }
+            val occ = seenAddons.getOrDefault(addon, 0)
+            seenAddons[addon] = occ + 1
+            val blockKey = if (occ == 0) "smooth_bar_$addon" else "smooth_bar_${addon}_$occ"
+            val showBar = entries.any { !SmartSmoothStreamRanker.isNonVideoCard(it.stream) }
+            blocks += Block(addonName = addon, blockKey = blockKey, showSmoothBar = showBar, entries = entries)
+        }
+        blocks
+    }
+    remember(addonBlocks) {
+        val validBlockKeys = addonBlocks.map { it.blockKey }.toHashSet()
+        smoothToggleRequesters.keys.retainAll(validBlockKeys)
+        smoothRetestRequesters.keys.retainAll(validBlockKeys)
+    }
     val sharedFocusRequester = remember { FocusRequester() }
     var sharedCardHasFocus by remember { mutableStateOf(false) }
     val partySourceLabel = stringResource(R.string.party_source)
@@ -1225,7 +1287,7 @@ private fun StreamsList(
 
     LaunchedEffect(firstStreamFocusRequestId) {
         val requestedKey = firstStreamKey
-        if (firstStreamFocusRequestId <= 0 || requestedKey == null) return@LaunchedEffect
+        if (firstStreamFocusRequestId <= 0 || requestedKey == null || smoothBarFocused) return@LaunchedEffect
         streamListState.scrollToItem(0)
         repeat(30) {
             withFrameNanos { }
@@ -1351,41 +1413,205 @@ private fun StreamsList(
                 }
             }
         }
-        itemsIndexed(streams, key = { index, _ ->
-            streamKeys[index]
-        }) { index, stream ->
-            Column(
-                modifier = Modifier.padding(vertical = NuvioTheme.spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+        addonBlocks.forEachIndexed { blockIdx, block ->
+            if (block.showSmoothBar) {
+                item(key = block.blockKey) {
+                    val toggleReq = smoothToggleRequesters.getOrPut(block.blockKey) { FocusRequester() }
+                    val retestReq = smoothRetestRequesters.getOrPut(block.blockKey) { FocusRequester() }
+                    AddonSmoothBar(
+                        addonName = block.addonName,
+                        enabled = block.addonName in smoothEnabledAddons,
+                        speedMbps = smoothSpeedMbps,
+                        isTestingSpeed = isSmoothSpeedTesting,
+                        speedError = smoothSpeedError,
+                        toggleFocusRequester = toggleReq,
+                        retestFocusRequester = retestReq,
+                        onBarFocusChanged = { focused ->
+                            smoothBarFocused = focused
+                            onSmoothBarFocusChanged(focused)
+                        },
+                        onUserInteracted = onUserNavigatedFromFirstResult,
+                        onToggle = { onToggleAddonSmoothMode(block.addonName) },
+                        onRetest = onRetestSmoothSpeed,
+                        onUpKey = if (blockIdx == 0 && sharedStream == null) {{
+                            val idx = if (selectedAddonFilter == null) 1
+                                      else orderedAddonNames.indexOf(selectedAddonFilter) + 2
+                            onRequestChipFocus(idx)
+                        }} else null
+                    )
+                }
+            }
+            itemsIndexed(block.entries, key = { _, entry -> entry.key }) { entryIdx, entry ->
+                val index = entry.flatIndex
+                val stream = entry.stream
+                val prevStream = streams.getOrNull(index - 1)
+                Column(
+                    modifier = Modifier.padding(vertical = NuvioTheme.spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+                ) {
+                    StreamProviderHeader(streamProviderHeader(stream, prevStream))
+                    val isPartySource = partySource?.matches(stream) == true
+                    StreamCard(
+                        stream = stream,
+                        showFileSizeBadges = showFileSizeBadges,
+                        showAddonLogo = showAddonLogo,
+                        badgePlacement = badgePlacement,
+                        reserveBadgeSpace = hasBadgeRules && stream.badges.isEmpty(),
+                        label = partySourceLabel.takeIf { isPartySource },
+                        smoothAssessment = streamSmoothAssessments[SmartSmoothStreamRanker.assessmentKey(stream)],
+                        onClick = { onStreamSelected(stream) },
+                        focusRequester = when {
+                            shouldRestoreFocusedStream && index == focusedStreamIndex.coerceIn(0, (streams.lastIndex).coerceAtLeast(0)) -> restoreFocusRequester
+                            else -> streamFocusRequesters.getOrPut(entry.key) { FocusRequester() }
+                        },
+                        onFocusChanged = { focused ->
+                            if (focused) {
+                                focusedStreamKey = entry.key
+                                onFocusedStreamKeyChanged(focusedStreamKey)
+                            }
+                            if (index == 0) {
+                                firstCardHasFocus = focused
+                            }
+                        },
+                        onUpKey = if (index == 0 && sharedStream == null && !block.showSmoothBar) {{
+                            val idx = if (selectedAddonFilter == null) 1
+                                      else orderedAddonNames.indexOf(selectedAddonFilter) + 2
+                            onRequestChipFocus(idx)
+                        }} else if (entryIdx == 0 && block.showSmoothBar) {{
+                            runCatching { smoothToggleRequesters[block.blockKey]?.requestFocus() }
+                        }} else null
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun AddonSmoothBar(
+    addonName: String,
+    enabled: Boolean,
+    speedMbps: Double?,
+    isTestingSpeed: Boolean,
+    speedError: String?,
+    toggleFocusRequester: FocusRequester,
+    retestFocusRequester: FocusRequester,
+    onBarFocusChanged: (Boolean) -> Unit,
+    onUserInteracted: () -> Unit,
+    onToggle: () -> Unit,
+    onRetest: () -> Unit,
+    onUpKey: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { onBarFocusChanged(it.hasFocus) }
+            .padding(horizontal = NuvioTheme.spacing.xs, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+    ) {
+        Card(
+            onClick = {
+                onUserInteracted()
+                onToggle()
+            },
+            modifier = Modifier
+                .focusRequester(toggleFocusRequester)
+                .onKeyEvent { event ->
+                    if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
+                    when (event.key) {
+                        Key.DirectionRight -> {
+                            if (enabled) runCatching { retestFocusRequester.requestFocus() }
+                            true
+                        }
+                        Key.DirectionLeft -> true
+                        Key.DirectionUp -> {
+                            if (onUpKey != null) {
+                                onUpKey()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                },
+            colors = CardDefaults.colors(
+                containerColor = if (enabled) Color(0xFF14532D) else NuvioTheme.colors.BackgroundElevated,
+                focusedContainerColor = if (enabled) Color(0xFF166534) else NuvioTheme.colors.FocusBackground,
+            ),
+            shape = CardDefaults.shape(RoundedCornerShape(999.dp)),
+            scale = CardDefaults.scale(focusedScale = 1.03f),
+        ) {
+            Text(
+                text = if (enabled) {
+                    stringResource(R.string.stream_smooth_toggle_on, addonName)
+                } else {
+                    stringResource(R.string.stream_smooth_toggle_off, addonName)
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) Color(0xFFBBF7D0) else NuvioTheme.colors.TextPrimary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+
+        if (enabled) {
+            Card(
+                onClick = {
+                    onUserInteracted()
+                    onRetest()
+                },
+                modifier = Modifier
+                    .focusRequester(retestFocusRequester)
+                    .onKeyEvent { event ->
+                        if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
+                        when (event.key) {
+                            Key.DirectionLeft -> {
+                                runCatching { toggleFocusRequester.requestFocus() }
+                                true
+                            }
+                            Key.DirectionRight -> true
+                            Key.DirectionUp -> {
+                                if (onUpKey != null) {
+                                    onUpKey()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
+                    },
+                colors = CardDefaults.colors(
+                    containerColor = NuvioTheme.colors.BackgroundElevated,
+                    focusedContainerColor = NuvioTheme.colors.FocusBackground,
+                ),
+                shape = CardDefaults.shape(RoundedCornerShape(999.dp)),
+                scale = CardDefaults.scale(focusedScale = 1.03f),
             ) {
-                StreamProviderHeader(streamProviderHeader(stream, streams.getOrNull(index - 1)))
-                val isPartySource = partySource?.matches(stream) == true
-                StreamCard(
-                    stream = stream,
-                    showFileSizeBadges = showFileSizeBadges,
-                    showAddonLogo = showAddonLogo,
-                    badgePlacement = badgePlacement,
-                    reserveBadgeSpace = hasBadgeRules && stream.badges.isEmpty(),
-                    label = partySourceLabel.takeIf { isPartySource },
-                    onClick = { onStreamSelected(stream) },
-                    focusRequester = when {
-                        shouldRestoreFocusedStream && index == focusedStreamIndex.coerceIn(0, (streams.lastIndex).coerceAtLeast(0)) -> restoreFocusRequester
-                        else -> streamFocusRequesters.getOrPut(streamKeys[index]) { FocusRequester() }
+                Text(
+                    text = when {
+                        isTestingSpeed -> stringResource(R.string.stream_smooth_testing)
+                        else -> stringResource(R.string.stream_smooth_retest)
                     },
-                    onFocusChanged = { focused ->
-                        if (focused) {
-                            focusedStreamKey = streamKeys.getOrNull(index)
-                            onFocusedStreamKeyChanged(focusedStreamKey)
-                        }
-                        if (index == 0) {
-                            firstCardHasFocus = focused
-                        }
-                    },
-                    onUpKey = if (index == 0 && sharedStream == null) {{
-                        val idx = if (selectedAddonFilter == null) 1
-                                  else orderedAddonNames.indexOf(selectedAddonFilter) + 2
-                        onRequestChipFocus(idx)
-                    }} else null
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NuvioTheme.colors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+
+            val speedInfo = when {
+                isTestingSpeed -> null
+                speedMbps != null -> String.format(java.util.Locale.US, "%.1f Mbps", speedMbps)
+                speedError != null -> speedError
+                else -> null
+            }
+            if (speedInfo != null) {
+                Text(
+                    text = speedInfo,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NuvioTheme.extendedColors.textSecondary,
                 )
             }
         }
@@ -1419,7 +1645,8 @@ private fun StreamCard(
     onFocusChanged: ((Boolean) -> Unit)? = null,
     onUpKey: (() -> Unit)? = null,
     outlined: Boolean = false,
-    label: String? = null
+    label: String? = null,
+    smoothAssessment: StreamSmoothAssessment? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1538,6 +1765,33 @@ private fun StreamCard(
                                 textDirection = description.contentTextDirection()
                             ),
                             color = NuvioTheme.extendedColors.textSecondary
+                        )
+                    }
+                }
+
+                smoothAssessment?.let { assessment ->
+                    val (bgColor, fgColor) = when (assessment.tier) {
+                        SmoothTier.RECOMMENDED -> Color(0xFF14532D) to Color(0xFFBBF7D0)
+                        SmoothTier.SUBOPTIMAL -> Color(0xFF713F12) to Color(0xFFFEF08A)
+                        SmoothTier.NOT_RECOMMENDED -> Color(0xFF7F1D1D) to Color(0xFFFECACA)
+                    }
+                    val pillText = if (assessment.reason.isNullOrBlank()) {
+                        assessment.badgeLabel
+                    } else {
+                        "${assessment.badgeLabel} · ${assessment.reason}"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(bgColor)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = pillText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = fgColor,
+                            maxLines = 1
                         )
                     }
                 }
