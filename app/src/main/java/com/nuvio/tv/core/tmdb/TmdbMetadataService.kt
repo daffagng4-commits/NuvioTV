@@ -40,7 +40,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 private const val TAG = "TmdbMetadataService"
-private val TMDB_API_KEY = BuildConfig.TMDB_API_KEY
+private val TMDB_API_KEY: String get() = TmdbUserKeyStore.effectiveApiKey()
 private const val TMDB_TRAILER_FALLBACK_LANGUAGE = "en-US"
 private const val TMDB_SEASON_REQUEST_CONCURRENCY = 4
 private const val TMDB_MAX_CAST_MEMBERS = 100
@@ -66,6 +66,25 @@ class TmdbMetadataService(
     private val entityHeaderCache = ConcurrentHashMap<String, TmdbEntityHeader>()
     private val entityRailCache = ConcurrentHashMap<String, List<MetaPreview>>()
     private val entityBrowseCache = ConcurrentHashMap<String, TmdbEntityBrowseData>()
+    @Volatile
+    private var lastApiKeyVersion: Long = TmdbUserKeyStore.keyVersion()
+
+    private fun clearCachesIfKeyChanged() {
+        val currentVersion = TmdbUserKeyStore.keyVersion()
+        if (currentVersion == lastApiKeyVersion) return
+        synchronized(this) {
+            if (currentVersion == lastApiKeyVersion) return
+            enrichmentCache.clear()
+            episodeCache.clear()
+            personCache.clear()
+            moreLikeThisCache.clear()
+            entityHeaderCache.clear()
+            entityRailCache.clear()
+            entityBrowseCache.clear()
+            collectionCache.clear()
+            lastApiKeyVersion = currentVersion
+        }
+    }
 
     /** The original title from an enrichment that is already in memory; TMDB is not asked. */
     fun cachedOriginalTitle(tmdbId: String, contentType: ContentType): String? {
@@ -79,6 +98,7 @@ class TmdbMetadataService(
         language: String = "en"
     ): TmdbEnrichment? =
         withContext(ioDispatcher) {
+            clearCachesIfKeyChanged()
             val normalizedLanguage = normalizeTmdbLanguage(language)
             val cacheKey = "$tmdbId:${contentType.name}:$normalizedLanguage"
             enrichmentCache[cacheKey]?.let { return@withContext it }
@@ -603,6 +623,7 @@ class TmdbMetadataService(
         seasonNumbers: List<Int>,
         language: String = "en"
     ): Map<Pair<Int, Int>, TmdbEpisodeEnrichment> = withContext(ioDispatcher) {
+        clearCachesIfKeyChanged()
         val normalizedLanguage = normalizeTmdbLanguage(language)
         val cacheKey = "$tmdbId:${seasonNumbers.sorted().joinToString(",")}:$normalizedLanguage"
         episodeCache[cacheKey]?.let { return@withContext it }
@@ -668,6 +689,7 @@ class TmdbMetadataService(
         language: String = "en",
         maxItems: Int = 12
     ): List<MetaPreview> = withContext(ioDispatcher) {
+        clearCachesIfKeyChanged()
         val normalizedLanguage = normalizeTmdbLanguage(language)
         val itemLimit = maxItems.coerceAtLeast(1)
         val cacheKey = "$tmdbId:${contentType.name}:$normalizedLanguage:more_like:$itemLimit"
@@ -793,6 +815,7 @@ class TmdbMetadataService(
         collectionId: Int,
         language: String = "en"
     ): TmdbMovieCollection = withContext(ioDispatcher) {
+        clearCachesIfKeyChanged()
         val normalizedLanguage = normalizeTmdbLanguage(language)
         val cacheKey = "$collectionId:$normalizedLanguage:collection"
         collectionCache[cacheKey]?.let { return@withContext it }
@@ -1295,6 +1318,7 @@ class TmdbMetadataService(
         language: String = "en"
     ): PersonDetail? =
         withContext(ioDispatcher) {
+            clearCachesIfKeyChanged()
             val normalizedLanguage = normalizeTmdbLanguage(language)
             val cacheKey = "$personId:${preferCrewCredits?.toString() ?: "auto"}:$normalizedLanguage"
             personCache[cacheKey]?.let { return@withContext it }

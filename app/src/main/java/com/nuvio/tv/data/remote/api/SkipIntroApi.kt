@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.remote.api
 
+import com.nuvio.tv.BuildConfig
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import retrofit2.Response
@@ -11,6 +12,14 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 
 // --- IntroDB API ---
+
+const val DEFAULT_PUBLIC_INTRODB_API_URL = "https://api.introdb.app/"
+
+fun resolveIntroDbBaseUrl(configuredUrl: String? = BuildConfig.INTRODB_API_URL): String {
+    val trimmed = configuredUrl?.trim().orEmpty()
+    if (trimmed.isEmpty()) return DEFAULT_PUBLIC_INTRODB_API_URL
+    return if (trimmed.endsWith('/')) trimmed else "$trimmed/"
+}
 
 interface IntroDbApi {
     @GET("segments")

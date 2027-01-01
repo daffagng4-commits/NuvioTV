@@ -1,8 +1,16 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.data.repository.SkipInterval
+import com.nuvio.tv.data.repository.segmentCategory
 
 internal const val SKIP_INTRO_AUTO_HIDE_TIMEOUT_MS = 10_000
+
+private fun overlapPriority(type: String): Int = when (segmentCategory(type)) {
+    "recap" -> 0
+    "opening" -> 1
+    "ending" -> 2
+    else -> 3
+}
 
 internal fun findActiveSkipInterval(
     intervals: List<SkipInterval>,
@@ -10,10 +18,15 @@ internal fun findActiveSkipInterval(
 ): SkipInterval? {
     if (intervals.isEmpty()) return null
     val positionSec = positionMs / 1000.0
-    return intervals.find { interval ->
+    val active = intervals.filter { interval ->
         interval.type != "post-credits" &&
             positionSec >= interval.startTime && positionSec < interval.endTime
     }
+    if (active.isEmpty()) return null
+    if (active.size == 1) return active[0]
+    return active.minWith(
+        compareBy<SkipInterval> { it.endTime }.thenBy { overlapPriority(it.type) }
+    )
 }
 
 internal fun nextActiveSkipInterval(
