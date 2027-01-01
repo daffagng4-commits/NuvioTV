@@ -18,6 +18,8 @@ import com.nuvio.tv.data.local.TraktAuthDataStore
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.data.repository.ImdbEpisodeRatingsRepository
+import com.nuvio.tv.data.repository.TvMazeMetadataRepository
+import com.nuvio.tv.data.repository.mergeEpisodeRatingsPreferAddon
 import com.nuvio.tv.data.repository.MDBListRepository
 import com.nuvio.tv.data.repository.TraktCommentsService
 import com.nuvio.tv.data.repository.TraktRelatedService
@@ -95,6 +97,7 @@ class MetaDetailsViewModel @Inject constructor(
     private val tmdbService: TmdbService,
     private val tmdbMetadataService: TmdbMetadataService,
     private val imdbEpisodeRatingsRepository: ImdbEpisodeRatingsRepository,
+    private val tvMazeMetadataRepository: TvMazeMetadataRepository,
     private val mdbListRepository: MDBListRepository,
     private val mdbListSettingsDataStore: MDBListSettingsDataStore,
     private val libraryRepository: LibraryRepository,
@@ -147,6 +150,7 @@ class MetaDetailsViewModel @Inject constructor(
 
     val lastFocusedEpisodeIdBySeason = androidx.compose.runtime.mutableStateMapOf<Int, String>()
     private var episodeRatingsJob: Job? = null
+    private var tvMazeCastJob: Job? = null
     private var nextToWatchJob: Job? = null
     private var commentsJob: Job? = null
     private var commentsLoadMoreJob: Job? = null
@@ -1044,6 +1048,7 @@ class MetaDetailsViewModel @Inject constructor(
         // progress wait below, which can take long or never finish if the sync keeps failing.
         if (!isServerItem) {
             loadEpisodeRatingsAsync(enriched)
+            loadTvMazeCastFallbackAsync(enriched)
             viewModelScope.launch { loadMDBListRatings(enriched) }
         }
 
@@ -1470,22 +1475,21 @@ class MetaDetailsViewModel @Inject constructor(
         }
 
         episodeRatingsJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    episodeImdbRatings = emptyMap(),
-                    isEpisodeRatingsLoading = true,
-                    episodeRatingsError = null
-                )
-            }
-
-            // Ratings the addon supplied on meta.videos[].rating. The repository below
-            // still wins wherever it has an entry.
+            // Ratings the addon supplied on meta.videos[].rating take priority over fallbacks.
             val addonRatings: Map<Pair<Int, Int>, Double> = meta.videos.mapNotNull { video ->
                 val season = video.season ?: return@mapNotNull null
                 val episode = video.episode ?: return@mapNotNull null
                 val rating = video.rating ?: return@mapNotNull null
                 (season to episode) to rating
             }.toMap()
+
+            _uiState.update {
+                it.copy(
+                    episodeImdbRatings = addonRatings,
+                    isEpisodeRatingsLoading = true,
+                    episodeRatingsError = null
+                )
+            }
 
             try {
                 val tmdbContentType = resolveTmdbContentType(meta)
@@ -1525,9 +1529,15 @@ class MetaDetailsViewModel @Inject constructor(
                     return@launch
                 }
 
+                val seasonNumbers = meta.videos
+                    .mapNotNull { it.season }
+                    .filter { it > 0 }
+                    .distinct()
+                    .sorted()
                 val ratings = imdbEpisodeRatingsRepository.getEpisodeRatings(
                     imdbId = imdbId,
-                    tmdbId = tmdbId
+                    tmdbId = tmdbId,
+                    seasonNumbers = seasonNumbers
                 )
 
                 _uiState.update { state ->
@@ -1535,7 +1545,10 @@ class MetaDetailsViewModel @Inject constructor(
                         state
                     } else {
                         state.copy(
-                            episodeImdbRatings = addonRatings + ratings,
+                            episodeImdbRatings = mergeEpisodeRatingsPreferAddon(
+                                addonRatings = addonRatings,
+                                fallbackRatings = ratings
+                            ),
                             isEpisodeRatingsLoading = false,
                             episodeRatingsError = null
                         )
@@ -1560,6 +1573,56 @@ class MetaDetailsViewModel @Inject constructor(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    private fun loadTvMazeCastFallbackAsync(meta: Meta) {
+        tvMazeCastJob?.cancel()
+        val isSeries = meta.type == ContentType.SERIES ||
+            meta.type == ContentType.TV ||
+            meta.apiType in listOf("series", "tv")
+        if (!isSeries) return
+        if (meta.castMembers.isNotEmpty() || meta.cast.isNotEmpty()) return
+
+        val imdbId = extractImdbId(meta.id) ?: extractImdbId(itemId) ?: meta.imdbId ?: return
+        tvMazeCastJob = viewModelScope.launch {
+            try {
+                val fallback = tvMazeMetadataRepository.getShowFallback(imdbId)
+                if (fallback.castMembers.isEmpty()) return@launch
+                _uiState.update { state ->
+                    val currentMeta = state.meta
+                    if (currentMeta == null || currentMeta.id != meta.id) return@update state
+                    if (currentMeta.castMembers.isNotEmpty() || currentMeta.cast.isNotEmpty()) return@update state
+
+                    val leadRoles = setOf("creator", "director", "writer")
+                    val actors = fallback.castMembers.filterNot {
+                        it.character?.trim()?.lowercase() in leadRoles
+                    }
+                    val creators = fallback.castMembers
+                        .filter { it.character.equals("Creator", ignoreCase = true) }
+                        .map { it.name }
+                    val directors = fallback.castMembers
+                        .filter { it.character.equals("Director", ignoreCase = true) }
+                        .map { it.name }
+                    val writers = fallback.castMembers
+                        .filter { it.character.equals("Writer", ignoreCase = true) }
+                        .map { it.name }
+
+                    state.copy(
+                        meta = currentMeta.copy(
+                            castMembers = fallback.castMembers,
+                            cast = (if (actors.isNotEmpty()) actors else fallback.castMembers).map { it.name },
+                            director = if (currentMeta.director.isNotEmpty()) currentMeta.director
+                                else creators.ifEmpty { directors },
+                            writer = if (currentMeta.writer.isNotEmpty()) currentMeta.writer else writers
+                        )
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Failed to load TVMaze cast fallback for ${meta.id}: ${error.message}")
             }
         }
     }

@@ -3514,4 +3514,11 @@
     <string name="search_qr_dialog_no_port">No local network port is available right now. Please try again.</string>
     <string name="search_qr_dialog_cd">Phone search QR code</string>
     <string name="search_qr_dialog_close">Close</string>
+    <string name="tmdb_api_key_qr_title">TMDB API Key (via Phone QR)</string>
+    <string name="tmdb_api_key_qr_subtitle">Use your own free TMDB API key for metadata, cast, and episode ratings</string>
+    <string name="tmdb_api_key_status_configured">Configured</string>
+    <string name="tmdb_api_key_status_not_set">Not set</string>
+    <string name="tmdb_api_key_qr_dialog_title">Set TMDB API Key via Phone</string>
+    <string name="tmdb_api_key_qr_dialog_hint">Scan the QR code with your phone on the same Wi-Fi to paste or clear your personal TMDB API key.</string>
+    <string name="tmdb_api_key_qr_dialog_cd">TMDB API Key QR code</string>
 </resources>

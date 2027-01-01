@@ -4,7 +4,10 @@ package com.nuvio.tv.ui.screens.settings
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,25 +15,54 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.core.qr.QrCodeGenerator
+import com.nuvio.tv.core.server.DeviceIpAddress
+import com.nuvio.tv.core.server.TmdbKeyConfigServer
+import com.nuvio.tv.core.tmdb.TmdbUserKeyStore
 import com.nuvio.tv.data.local.AVAILABLE_TMDB_LANGUAGES
 import com.nuvio.tv.data.local.displayName
+import com.nuvio.tv.ui.components.NuvioDialog
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun TmdbSettingsScreen(
@@ -52,8 +84,12 @@ fun TmdbSettingsContent(
     viewModel: TmdbSettingsViewModel = hiltViewModel(),
     initialFocusRequester: FocusRequester? = null
 ) {
+    val context = LocalContext.current
+    TmdbUserKeyStore.ensureLoaded(context)
+    val hasUserApiKey by TmdbUserKeyStore.hasUserKey.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showApiKeyQrDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -91,6 +127,22 @@ fun TmdbSettingsContent(
                                 } else {
                                     Modifier
                                 })
+                    )
+                }
+
+                item(key = "tmdb_api_key_qr") {
+                    SettingsActionRow(
+                        title = stringResource(R.string.tmdb_api_key_qr_title),
+                        subtitle = stringResource(R.string.tmdb_api_key_qr_subtitle),
+                        value = stringResource(
+                            if (hasUserApiKey) {
+                                R.string.tmdb_api_key_status_configured
+                            } else {
+                                R.string.tmdb_api_key_status_not_set
+                            }
+                        ),
+                        enabled = true,
+                        onClick = { showApiKeyQrDialog = true }
                     )
                 }
 
@@ -267,5 +319,171 @@ fun TmdbSettingsContent(
             },
             onDismiss = { showLanguageDialog = false }
         )
+    }
+
+    if (showApiKeyQrDialog) {
+        TmdbKeyQrDialog(
+            hasUserApiKey = hasUserApiKey,
+            onDismiss = { showApiKeyQrDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun TmdbKeyQrDialog(
+    hasUserApiKey: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val strNoWifi = stringResource(R.string.search_qr_dialog_no_wifi)
+    val strNoPort = stringResource(R.string.search_qr_dialog_no_port)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+
+    var isLoading by remember { mutableStateOf(true) }
+    var serverUrl by remember { mutableStateOf<String?>(null) }
+    var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val closeFocus = remember { FocusRequester() }
+    val activeServerRef = remember { AtomicReference<TmdbKeyConfigServer?>(null) }
+    val closedRef = remember { AtomicBoolean(false) }
+
+    val stopServer: () -> Unit = remember {
+        {
+            closedRef.set(true)
+            runCatching { activeServerRef.getAndSet(null)?.stop() }
+        }
+    }
+    val handleDismiss: () -> Unit = remember(stopServer) {
+        {
+            stopServer()
+            latestOnDismiss()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                handleDismiss()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            stopServer()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val result = withContext(Dispatchers.IO) {
+            val ip = DeviceIpAddress.get(context)
+            if (ip.isNullOrBlank()) {
+                return@withContext Triple<String?, Bitmap?, String?>(null, null, strNoWifi)
+            }
+            val server = TmdbKeyConfigServer.startOnAvailablePort(
+                isKeyConfiguredProvider = { TmdbUserKeyStore.hasUserKey.value },
+                onKeySaved = { key -> TmdbUserKeyStore.setUserApiKey(context, key) },
+                onKeyCleared = { TmdbUserKeyStore.clearUserApiKey(context) },
+            ) ?: return@withContext Triple<String?, Bitmap?, String?>(null, null, strNoPort)
+
+            if (closedRef.get()) {
+                runCatching { server.stop() }
+                return@withContext null
+            }
+            activeServerRef.set(server)
+            val url = "http://$ip:${server.listeningPort}"
+            val bitmap = runCatching { QrCodeGenerator.generate(url, 420, margin = 2) }.getOrNull()
+            Triple<String?, Bitmap?, String?>(url, bitmap, null)
+        }
+        if (result != null && !closedRef.get()) {
+            serverUrl = result.first
+            qrBitmap = result.second
+            errorMessage = result.third
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { closeFocus.requestFocus() }
+    }
+
+    NuvioDialog(
+        onDismiss = handleDismiss,
+        title = stringResource(R.string.tmdb_api_key_qr_dialog_title),
+        subtitle = stringResource(
+            if (hasUserApiKey) {
+                R.string.tmdb_api_key_status_configured
+            } else {
+                R.string.tmdb_api_key_status_not_set
+            }
+        ),
+        width = 500.dp,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                isLoading -> {
+                    Text(
+                        text = stringResource(R.string.search_qr_dialog_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NuvioTheme.colors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                !errorMessage.isNullOrBlank() -> {
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFFFB37A),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                else -> {
+                    qrBitmap?.let { bitmap ->
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = stringResource(R.string.tmdb_api_key_qr_dialog_cd),
+                            modifier = Modifier
+                                .size(200.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .padding(6.dp),
+                        )
+                    }
+                    serverUrl?.let { url ->
+                        Text(
+                            text = url,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = NuvioTheme.colors.TextPrimary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.tmdb_api_key_qr_dialog_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NuvioTheme.colors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            Button(
+                onClick = handleDismiss,
+                modifier = Modifier.focusRequester(closeFocus),
+                colors = ButtonDefaults.colors(
+                    containerColor = NuvioTheme.colors.BackgroundCard,
+                    focusedContainerColor = Color.White,
+                    contentColor = NuvioTheme.colors.TextPrimary,
+                    focusedContentColor = Color.Black,
+                ),
+            ) {
+                Text(text = stringResource(R.string.local_backup_btn_close))
+            }
+        }
     }
 }

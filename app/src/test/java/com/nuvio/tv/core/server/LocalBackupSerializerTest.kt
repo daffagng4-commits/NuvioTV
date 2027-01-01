@@ -56,11 +56,18 @@ class LocalBackupSerializerTest {
 
     @Test
     fun roundTripFullPayloadSucceedsAndContainsNoSecrets() {
-        val json = LocalBackupSerializer.encode(sampleFullPayload())
+        val fakeTmdbKey = "FAKE_TMDB_USER_KEY_9876543210ABCD"
+        com.nuvio.tv.core.tmdb.TmdbUserKeyStore.setUserKeyForTest(fakeTmdbKey)
+        val json = try {
+            LocalBackupSerializer.encode(sampleFullPayload())
+        } finally {
+            com.nuvio.tv.core.tmdb.TmdbUserKeyStore.setUserKeyForTest(null)
+        }
         val lower = json.lowercase()
         val forbidden = listOf(
             "token", "secret", "password", "trakt", "simkl",
             "mdblist", "debrid", "supabase", "entitlement", "apikey", "gemini",
+            "tmdb", "tmdb_api_key", fakeTmdbKey.lowercase(),
         )
         for (term in forbidden) {
             assertFalse("Backup JSON must not leak '$term'", lower.contains(term))

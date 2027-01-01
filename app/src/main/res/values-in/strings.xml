@@ -2522,5 +2522,12 @@
     <string name="search_qr_dialog_no_port">Tidak ada port lokal yang tersedia saat ini. Silakan coba lagi.</string>
     <string name="search_qr_dialog_cd">Kode QR ketik pencarian via HP</string>
     <string name="search_qr_dialog_close">Tutup</string>
+    <string name="tmdb_api_key_qr_title">TMDB API Key (via QR HP)</string>
+    <string name="tmdb_api_key_qr_subtitle">Gunakan TMDB API key pribadi gratis untuk metadata, pemeran, dan rating episode</string>
+    <string name="tmdb_api_key_status_configured">Terpasang</string>
+    <string name="tmdb_api_key_status_not_set">Belum diset</string>
+    <string name="tmdb_api_key_qr_dialog_title">Atur TMDB API Key via HP</string>
+    <string name="tmdb_api_key_qr_dialog_hint">Scan QR pakai kamera HP di Wi-Fi yang sama untuk menempel atau menghapus TMDB API Key pribadi.</string>
+    <string name="tmdb_api_key_qr_dialog_cd">Kode QR TMDB API Key</string>
 
 </resources>
