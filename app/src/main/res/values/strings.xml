@@ -3717,4 +3717,16 @@
     <string name="sub_translate_badge_gemini_live">AI Gemini (Live • %1$d lines)</string>
     <string name="sub_translate_toast_downloading">Downloading offline translation model (~30 MB)…</string>
     <string name="sub_translate_toast_model_ready">Offline translation model ready.</string>
+    <string name="cd_phone_search_qr">Type search via phone QR</string>
+    <string name="search_qr_dialog_title">Type Search via Phone</string>
+    <string name="search_qr_dialog_hint">Scan the QR code with your phone camera on the same Wi-Fi to type a movie or show title.</string>
+    <string name="search_qr_dialog_loading">Starting local search server…</string>
+    <string name="search_qr_dialog_no_wifi">Wi-Fi / LAN is not connected. Connect your TV and phone to the same network, then try again.</string>
+    <string name="search_qr_dialog_no_port">No local network port is available right now. Please try again.</string>
+    <string name="search_qr_dialog_cd">Phone search QR code</string>
+    <string name="search_qr_dialog_close">Close</string>
+    <string name="search_qr_dialog_connected_badge">Phone connected — typing appears live on TV</string>
+    <string name="search_qr_dialog_persistent_hint">Phone stays connected when closed. Auto-disconnects on Home, video playback, or app background.</string>
+    <string name="search_qr_dialog_close_keep">Close (Stay Connected)</string>
+    <string name="search_qr_dialog_disconnect">Disconnect</string>
 </resources>

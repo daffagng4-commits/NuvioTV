@@ -22,6 +22,8 @@ import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.ui.components.SourceChipItem
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.round
 
 enum class PlayerExitReason {
     StillWatchingPrompt
@@ -487,7 +489,28 @@ enum class FrameRateSource {
     PROBE
 }
 
-val PLAYBACK_SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+val PLAYBACK_SPEEDS = listOf(
+    0.25f, 0.5f, 0.75f,
+    1f, 1.1f, 1.15f, 1.2f, 1.25f, 1.5f, 1.75f,
+    2f, 2.25f, 2.5f, 3f
+)
+
+internal fun formatPlaybackSpeedLabel(speed: Float): String {
+    val roundedHundredths = round(speed * 100f).toInt()
+    val whole = roundedHundredths / 100
+    val frac = abs(roundedHundredths % 100)
+    return when {
+        frac == 0 -> "${whole}x"
+        frac % 10 == 0 -> String.format(Locale.US, "%d.%dx", whole, frac / 10)
+        else -> String.format(Locale.US, "%d.%02dx", whole, frac)
+    }
+}
+
+internal fun isNonDefaultPlaybackSpeed(speed: Float): Boolean =
+    abs(speed - 1f) >= 0.001f
+
+internal fun playbackSpeedControlPillLabel(speed: Float): String? =
+    if (isNonDefaultPlaybackSpeed(speed)) formatPlaybackSpeedLabel(speed) else null
 
 data class StreamInfoData(
     // Stream source

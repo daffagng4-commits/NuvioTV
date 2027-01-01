@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -3289,6 +3290,17 @@ private fun PlayerControlsOverlay(
                         )
                     }
 
+                    if (!isLivePlayback) {
+                        PlaybackSpeedControlButton(
+                            speed = uiState.playbackSpeed,
+                            contentDescription = stringResource(R.string.cd_playback_speed),
+                            onClick = onShowSpeedDialog,
+                            upFocusRequester = progressUpTarget,
+                            onDownKey = onHideControls,
+                            onFocused = onResetHideTimer
+                        )
+                    }
+
                     val moreDialogRtl = isRtlLayout()
                     AnimatedVisibility(
                         visible = uiState.showMoreDialog,
@@ -3305,16 +3317,6 @@ private fun PlayerControlsOverlay(
                             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ControlButton(
-                                icon = Icons.Default.Speed,
-                                contentDescription = stringResource(R.string.cd_playback_speed),
-                                onClick = {
-                                    onShowSpeedDialog()
-                                },
-                                upFocusRequester = progressUpTarget,
-                                onDownKey = onHideControls,
-                                onFocused = onResetHideTimer
-                            )
                             ControlButton(
                                 icon = Icons.Default.AspectRatio,
                                 iconPainter = customAspectPainter,
@@ -3559,6 +3561,90 @@ private fun AutoSwitchSourcePill(
                 maxLines = 1,
                 softWrap = false
             )
+        }
+    }
+}
+
+@Composable
+private fun PlaybackSpeedControlButton(
+    speed: Float,
+    contentDescription: String,
+    onClick: () -> Unit,
+    upFocusRequester: FocusRequester? = null,
+    onDownKey: (() -> Unit)? = null,
+    onFocused: (() -> Unit)? = null
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val pillLabel = playbackSpeedControlPillLabel(speed)
+    val isNonDefault = pillLabel != null
+
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .height(NuvioTheme.spacing.xxxl)
+            .widthIn(min = NuvioTheme.spacing.xxxl)
+            .semantics {
+                this.contentDescription = if (pillLabel != null) {
+                    "$contentDescription: $pillLabel"
+                } else {
+                    contentDescription
+                }
+            }
+            .then(
+                if (upFocusRequester != null) {
+                    Modifier.focusProperties { up = upFocusRequester }
+                } else {
+                    Modifier
+                }
+            )
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+                    onDownKey != null
+                ) {
+                    onDownKey()
+                    true
+                } else {
+                    false
+                }
+            }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (it.isFocused) onFocused?.invoke()
+            },
+        colors = CardDefaults.colors(
+            containerColor = if (isNonDefault) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+            focusedContainerColor = Color.White,
+            contentColor = Color.White,
+            focusedContentColor = Color.Black
+        ),
+        shape = CardDefaults.shape(RoundedCornerShape(999.dp))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(min = NuvioTheme.spacing.xxxl)
+                .padding(horizontal = if (isNonDefault) 12.dp else 0.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (pillLabel != null) {
+                Text(
+                    text = pillLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = if (isFocused) Color.Black else Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Speed,
+                    contentDescription = null,
+                    tint = if (isFocused) Color.Black else Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 }
@@ -4747,6 +4833,7 @@ private fun SpeedSelectionDialog(
     }
 
     LaunchedEffect(selectedIndex) {
+        listState.scrollToItem(selectedIndex)
         runCatching { speedFocusRequesters[selectedIndex].requestFocus() }
     }
 
@@ -4771,6 +4858,7 @@ private fun SpeedSelectionDialog(
 
                 LazyColumn(
                     state = listState,
+                    modifier = Modifier.heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                     contentPadding = PaddingValues(top = NuvioTheme.spacing.xs)
                 ) {
@@ -4778,7 +4866,7 @@ private fun SpeedSelectionDialog(
                         SpeedItem(
                             modifier = Modifier.focusRequester(speedFocusRequesters[index]),
                             speed = speed,
-                            isSelected = speed == currentSpeed,
+                            isSelected = abs(speed - currentSpeed) < 0.001f,
                             onClick = { onSpeedSelected(speed) }
                         )
                     }
@@ -5005,7 +5093,7 @@ private fun SpeedItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (speed == 1f) stringResource(R.string.player_speed_normal) else "${speed}x",
+                text = if (abs(speed - 1f) < 0.001f) stringResource(R.string.player_speed_normal) else formatPlaybackSpeedLabel(speed),
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (isSelected) NuvioTheme.colors.Primary else NuvioTheme.colors.TextPrimary
             )

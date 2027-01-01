@@ -23,6 +23,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,8 +74,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -91,8 +96,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.tv.ui.util.RtlKeyUtils
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
@@ -114,6 +121,7 @@ import com.nuvio.tv.ui.components.CatalogRowSection
 import com.nuvio.tv.ui.components.EmptyScreenState
 import com.nuvio.tv.ui.components.ErrorState
 import com.nuvio.tv.ui.components.LoadingIndicator
+import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.components.PosterCardDefaults
 import com.nuvio.tv.ui.components.PosterCardStyle
 import com.nuvio.tv.domain.model.DiscoverLocation
@@ -164,6 +172,8 @@ fun SearchScreen(
     val discoverFirstItemFocusRequester = remember { FocusRequester() }
     val recentClearHistoryFocusRequester = remember { FocusRequester() }
     val discoverButtonFocusRequester = remember { FocusRequester() }
+    val qrButtonFocusRequester = remember { FocusRequester() }
+    val phoneSearchSession by viewModel.phoneSearchSessionState.collectAsState()
     var isSearchFieldFocused by remember { mutableStateOf(false) }
     // Track the whole input row, including voice and Discover.
     var inputRowHasFocus by remember { mutableStateOf(false) }
@@ -546,6 +556,22 @@ fun SearchScreen(
     val latestShouldKeepSearchFocus by rememberUpdatedState(
         focusResults || uiState.isSearching || isVoiceListening
     )
+    LaunchedEffect(viewModel) {
+        viewModel.phoneSearchEffects.collect { effect ->
+            when (effect) {
+                PhoneSearchUiEffect.LiveUpdated -> {
+                    keyboardController?.hide()
+                    backToFieldLatched = false
+                }
+                is PhoneSearchUiEffect.QuerySubmitted -> {
+                    keyboardController?.hide()
+                    backToFieldLatched = false
+                    viewModel.onEvent(SearchEvent.QueryChanged(effect.query))
+                    submitCurrentQuery(effect.query)
+                }
+            }
+        }
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -566,6 +592,8 @@ fun SearchScreen(
                 }
             } else if (event == Lifecycle.Event.ON_PAUSE) {
                 isScreenActive = false
+                // Only hide dialog UI; keep phone LAN session alive across Detail -> Back.
+                viewModel.dismissPhoneSearchQrDialog()
                 keyboardController?.hide()
             }
         }
@@ -687,6 +715,13 @@ fun SearchScreen(
                     },
                     discoverFocusRequester = discoverButtonFocusRequester,
                     showDiscoverButton = uiState.discoverLocation == DiscoverLocation.IN_SEARCH,
+                    qrFocusRequester = qrButtonFocusRequester,
+                    isPhoneSearchActive = phoneSearchSession.isActive,
+                    isPhoneClientConnected = phoneSearchSession.isClientConnected,
+                    onOpenPhoneSearchQr = {
+                        keyboardController?.hide()
+                        viewModel.openPhoneSearchQr()
+                    },
                     keyboardController = keyboardController,
                     clearHistoryFocusRequester = if (showRecentSearches) recentClearHistoryFocusRequester else null,
                     isScreenActive = isScreenActive
@@ -983,6 +1018,26 @@ fun SearchScreen(
             onNavigateToDetail(id, type, addonBaseUrl)
         }
     )
+
+    if (phoneSearchSession.showQrDialog) {
+        PhoneSearchQrDialog(
+            sessionState = phoneSearchSession,
+            onDismiss = {
+                viewModel.dismissPhoneSearchQrDialog()
+                coroutineScope.launch {
+                    repeat(2) { withFrameNanos { } }
+                    runCatching { qrButtonFocusRequester.requestFocus() }
+                }
+            },
+            onDisconnect = {
+                viewModel.disconnectPhoneSearch()
+                coroutineScope.launch {
+                    repeat(2) { withFrameNanos { } }
+                    runCatching { qrButtonFocusRequester.requestFocus() }
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -1212,6 +1267,10 @@ internal fun SearchInputField(
     onOpenDiscover: () -> Unit,
     discoverFocusRequester: FocusRequester? = null,
     showDiscoverButton: Boolean,
+    qrFocusRequester: FocusRequester,
+    isPhoneSearchActive: Boolean,
+    isPhoneClientConnected: Boolean,
+    onOpenPhoneSearchQr: () -> Unit,
     keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
     clearHistoryFocusRequester: FocusRequester?,
     isScreenActive: Boolean = true
@@ -1499,6 +1558,186 @@ internal fun SearchInputField(
                     contentDescription = stringResource(R.string.cd_clear_search),
                     tint = NuvioTheme.colors.TextPrimary
                 )
+            }
+        }
+
+        var isQrButtonFocused by remember { mutableStateOf(false) }
+        Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
+        IconButton(
+            onClick = onOpenPhoneSearchQr,
+            modifier = Modifier
+                .focusRequester(qrFocusRequester)
+                .onFocusChanged { isQrButtonFocused = it.isFocused }
+                .size(NuvioTheme.spacing.huge)
+                .border(
+                    width = if (isQrButtonFocused) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
+                    color = if (isQrButtonFocused) NuvioTheme.colors.FocusRing else if (isPhoneSearchActive) NuvioTheme.colors.Secondary else NuvioTheme.colors.Border,
+                    shape = RoundedCornerShape(NuvioTheme.radii.md)
+                )
+                .background(
+                    color = NuvioTheme.colors.BackgroundCard,
+                    shape = RoundedCornerShape(NuvioTheme.radii.md)
+                )
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    imageVector = Icons.Default.QrCode2,
+                    contentDescription = stringResource(R.string.cd_phone_search_qr),
+                    tint = if (isPhoneSearchActive) NuvioTheme.colors.Secondary else NuvioTheme.colors.TextPrimary,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                if (isPhoneSearchActive) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isPhoneClientConnected) Color(0xFF22C55E) else NuvioTheme.colors.Secondary
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun PhoneSearchQrDialog(
+    sessionState: PhoneSearchSessionUiState,
+    onDismiss: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    val closeFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { closeFocus.requestFocus() }
+    }
+
+    NuvioDialog(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.search_qr_dialog_title),
+        width = 520.dp,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                sessionState.isStarting -> {
+                    Text(
+                        text = stringResource(R.string.search_qr_dialog_loading),
+                        style = androidx.tv.material3.MaterialTheme.typography.bodyMedium,
+                        color = NuvioTheme.colors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                !sessionState.errorMessage.isNullOrBlank() -> {
+                    Text(
+                        text = sessionState.errorMessage,
+                        style = androidx.tv.material3.MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFFFB37A),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                else -> {
+                    if (sessionState.isClientConnected) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF22C55E).copy(alpha = 0.16f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF22C55E))
+                            )
+                            Text(
+                                text = stringResource(R.string.search_qr_dialog_connected_badge),
+                                style = androidx.tv.material3.MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFFBBF7D0),
+                            )
+                        }
+                    }
+                    sessionState.qrBitmap?.let { bitmap ->
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = stringResource(R.string.search_qr_dialog_cd),
+                            modifier = Modifier
+                                .size(200.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .padding(6.dp),
+                        )
+                    }
+                    sessionState.serverUrl?.let { url ->
+                        Text(
+                            text = url,
+                            style = androidx.tv.material3.MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = NuvioTheme.colors.TextPrimary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.search_qr_dialog_hint),
+                        style = androidx.tv.material3.MaterialTheme.typography.bodySmall,
+                        color = NuvioTheme.colors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = stringResource(R.string.search_qr_dialog_persistent_hint),
+                        style = androidx.tv.material3.MaterialTheme.typography.bodySmall,
+                        color = NuvioTheme.colors.TextTertiary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.focusRequester(closeFocus),
+                    colors = ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        focusedContainerColor = Color.White,
+                        contentColor = NuvioTheme.colors.TextPrimary,
+                        focusedContentColor = Color.Black,
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (sessionState.isActive) {
+                                R.string.search_qr_dialog_close_keep
+                            } else {
+                                R.string.search_qr_dialog_close
+                            }
+                        )
+                    )
+                }
+                if (sessionState.isActive) {
+                    Button(
+                        onClick = onDisconnect,
+                        colors = ButtonDefaults.colors(
+                            containerColor = Color(0xFF7F1D1D),
+                            focusedContainerColor = Color(0xFFDC2626),
+                            contentColor = Color.White,
+                            focusedContentColor = Color.White,
+                        ),
+                    ) {
+                        Text(text = stringResource(R.string.search_qr_dialog_disconnect))
+                    }
+                }
             }
         }
     }

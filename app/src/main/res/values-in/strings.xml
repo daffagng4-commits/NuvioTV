@@ -3510,5 +3510,17 @@
     <string name="sub_translate_badge_gemini_live">AI Gemini (Live • %1$d baris)</string>
     <string name="sub_translate_toast_downloading">Mengunduh model terjemahan offline (~30 MB)…</string>
     <string name="sub_translate_toast_model_ready">Model terjemahan offline siap.</string>
+    <string name="cd_phone_search_qr">Ketik pencarian via HP (QR)</string>
+    <string name="search_qr_dialog_title">Ketik Pencarian via HP</string>
+    <string name="search_qr_dialog_hint">Scan QR pakai kamera HP di Wi-Fi yang sama untuk mengetik judul film.</string>
+    <string name="search_qr_dialog_loading">Menyiapkan server pencarian lokal…</string>
+    <string name="search_qr_dialog_no_wifi">Wi-Fi / LAN tidak terhubung. Sambungkan TV dan HP ke jaringan yang sama lalu coba lagi.</string>
+    <string name="search_qr_dialog_no_port">Tidak ada port lokal yang tersedia saat ini. Silakan coba lagi.</string>
+    <string name="search_qr_dialog_cd">Kode QR ketik pencarian via HP</string>
+    <string name="search_qr_dialog_close">Tutup</string>
+    <string name="search_qr_dialog_connected_badge">HP Terhubung — ketikan langsung tampil di TV</string>
+    <string name="search_qr_dialog_persistent_hint">Koneksi HP tetap aktif saat dialog ditutup. Otomatis putus saat ke Home, memutar film, atau aplikasi ke background.</string>
+    <string name="search_qr_dialog_close_keep">Tutup (Tetap Terhubung)</string>
+    <string name="search_qr_dialog_disconnect">Putuskan</string>
 
 </resources>
