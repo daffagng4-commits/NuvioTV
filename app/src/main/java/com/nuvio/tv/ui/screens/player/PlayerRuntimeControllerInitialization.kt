@@ -170,6 +170,7 @@ internal fun PlayerRuntimeController.initializePlayer(
         _uiState.update { it.copy(error = context.getString(R.string.player_error_no_stream_url), showLoadingOverlay = false) }
         return
     }
+    com.nuvio.tv.core.server.PhoneSearchSessionRegistry.stopActive()
     mpvMediaLoadPrepared = false
     val afrPreflightToken = afrPreflightGate.token()
 

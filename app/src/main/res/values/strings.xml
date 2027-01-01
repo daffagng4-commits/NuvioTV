@@ -3521,4 +3521,8 @@
     <string name="tmdb_api_key_qr_dialog_title">Set TMDB API Key via Phone</string>
     <string name="tmdb_api_key_qr_dialog_hint">Scan the QR code with your phone on the same Wi-Fi to paste or clear your personal TMDB API key.</string>
     <string name="tmdb_api_key_qr_dialog_cd">TMDB API Key QR code</string>
+    <string name="search_qr_dialog_connected_badge">Phone connected — typing appears live on TV</string>
+    <string name="search_qr_dialog_persistent_hint">Phone stays connected when closed. Auto-disconnects on Home, video playback, or app background.</string>
+    <string name="search_qr_dialog_close_keep">Close (Keep Connected)</string>
+    <string name="search_qr_dialog_disconnect">Disconnect</string>
 </resources>

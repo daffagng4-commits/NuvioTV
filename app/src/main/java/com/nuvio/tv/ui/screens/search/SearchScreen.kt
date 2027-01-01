@@ -6,7 +6,6 @@ import com.nuvio.tv.ui.screens.home.HeroBackdropState
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.KeyEvent
 import android.speech.RecognitionListener
@@ -41,6 +40,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -109,9 +109,6 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.IconButton as TvIconButton
 import androidx.tv.material3.IconButtonDefaults as TvIconButtonDefaults
 import androidx.tv.material3.Text
-import com.nuvio.tv.core.qr.QrCodeGenerator
-import com.nuvio.tv.core.server.DeviceIpAddress
-import com.nuvio.tv.core.server.PhoneSearchConfigServer
 import com.nuvio.tv.ui.components.CatalogRowSection
 import com.nuvio.tv.ui.components.EmptyScreenState
 import com.nuvio.tv.ui.components.ErrorState
@@ -124,12 +121,8 @@ import com.nuvio.tv.domain.model.stableKey
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.platform.LocalView
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
@@ -156,6 +149,7 @@ fun SearchScreen(
     onOpenDiscover: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val phoneSearchSession by viewModel.phoneSearchSessionState.collectAsState()
     val watchedMovieIds by viewModel.watchedMovieIds.collectAsState()
     val watchedSeriesIds by viewModel.watchedSeriesIds.collectAsState()
     val context = LocalContext.current
@@ -171,7 +165,6 @@ fun SearchScreen(
     val recentClearHistoryFocusRequester = remember { FocusRequester() }
     val discoverButtonFocusRequester = remember { FocusRequester() }
     val qrButtonFocusRequester = remember { FocusRequester() }
-    var showPhoneSearchQrDialog by remember { mutableStateOf(false) }
     var isSearchFieldFocused by remember { mutableStateOf(false) }
     // Track the whole input row, including voice and Discover.
     var inputRowHasFocus by remember { mutableStateOf(false) }
@@ -539,8 +532,24 @@ fun SearchScreen(
     val latestPendingDiscoverRestore by rememberUpdatedState(pendingDiscoverRestoreOnResume)
     val latestInitialFocusRequester by rememberUpdatedState(initialFocusRequester)
     val latestShouldKeepSearchFocus by rememberUpdatedState(
-        focusResults || uiState.isSearching || isVoiceListening || showPhoneSearchQrDialog
+        focusResults || uiState.isSearching || isVoiceListening || phoneSearchSession.showQrDialog
     )
+    LaunchedEffect(viewModel) {
+        viewModel.phoneSearchEffects.collect { effect ->
+            when (effect) {
+                PhoneSearchUiEffect.LiveUpdated -> {
+                    keyboardController?.hide()
+                    backToFieldLatched = false
+                }
+                is PhoneSearchUiEffect.QuerySubmitted -> {
+                    keyboardController?.hide()
+                    backToFieldLatched = false
+                    viewModel.onEvent(SearchEvent.QueryChanged(effect.query))
+                    submitCurrentQuery(effect.query)
+                }
+            }
+        }
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -561,7 +570,8 @@ fun SearchScreen(
                 }
             } else if (event == Lifecycle.Event.ON_PAUSE) {
                 isScreenActive = false
-                showPhoneSearchQrDialog = false
+                // Only hide dialog UI; keep phone LAN session alive across Detail -> Back.
+                viewModel.dismissPhoneSearchQrDialog()
                 keyboardController?.hide()
             }
         }
@@ -675,9 +685,11 @@ fun SearchScreen(
                     discoverFocusRequester = discoverButtonFocusRequester,
                     showDiscoverButton = uiState.discoverLocation == DiscoverLocation.IN_SEARCH,
                     qrFocusRequester = qrButtonFocusRequester,
+                    isPhoneSearchActive = phoneSearchSession.isActive,
+                    isPhoneClientConnected = phoneSearchSession.isClientConnected,
                     onOpenPhoneSearchQr = {
                         keyboardController?.hide()
-                        showPhoneSearchQrDialog = true
+                        viewModel.openPhoneSearchQr()
                     },
                     keyboardController = keyboardController,
                     clearHistoryFocusRequester = if (showRecentSearches) recentClearHistoryFocusRequester else null,
@@ -976,24 +988,23 @@ fun SearchScreen(
         }
     )
 
-    if (showPhoneSearchQrDialog) {
+    if (phoneSearchSession.showQrDialog) {
         PhoneSearchQrDialog(
+            sessionState = phoneSearchSession,
             onDismiss = {
-                showPhoneSearchQrDialog = false
+                viewModel.dismissPhoneSearchQrDialog()
                 coroutineScope.launch {
                     repeat(2) { withFrameNanos { } }
                     runCatching { qrButtonFocusRequester.requestFocus() }
                 }
             },
-            onQuerySubmitted = { phoneQuery ->
-                // Runs on Main thread after PhoneSearchQrDialog closes/disposes server cleanly
-                showPhoneSearchQrDialog = false
-                keyboardController?.hide()
-                backToFieldLatched = false
-                runCatching { searchFocusRequester.requestFocus() }
-                viewModel.onEvent(SearchEvent.QueryChanged(phoneQuery))
-                submitCurrentQuery(phoneQuery)
-            }
+            onDisconnect = {
+                viewModel.disconnectPhoneSearch()
+                coroutineScope.launch {
+                    repeat(2) { withFrameNanos { } }
+                    runCatching { qrButtonFocusRequester.requestFocus() }
+                }
+            },
         )
     }
 }
@@ -1224,6 +1235,8 @@ private fun SearchInputField(
     discoverFocusRequester: FocusRequester? = null,
     showDiscoverButton: Boolean,
     qrFocusRequester: FocusRequester,
+    isPhoneSearchActive: Boolean,
+    isPhoneClientConnected: Boolean,
     onOpenPhoneSearchQr: () -> Unit,
     keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
     clearHistoryFocusRequester: FocusRequester?,
@@ -1516,11 +1529,26 @@ private fun SearchInputField(
                     shape = RoundedCornerShape(NuvioTheme.radii.md)
                 )
         ) {
-            Icon(
-                imageVector = Icons.Default.QrCode2,
-                contentDescription = stringResource(R.string.cd_phone_search_qr),
-                tint = NuvioTheme.colors.TextPrimary
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    imageVector = Icons.Default.QrCode2,
+                    contentDescription = stringResource(R.string.cd_phone_search_qr),
+                    tint = if (isPhoneSearchActive) NuvioTheme.colors.Secondary else NuvioTheme.colors.TextPrimary,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                if (isPhoneSearchActive) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isPhoneClientConnected) Color(0xFF22C55E) else NuvioTheme.colors.Secondary
+                            )
+                    )
+                }
+            }
         }
     }
 }
@@ -1528,88 +1556,11 @@ private fun SearchInputField(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun PhoneSearchQrDialog(
+    sessionState: PhoneSearchSessionUiState,
     onDismiss: () -> Unit,
-    onQuerySubmitted: (String) -> Unit,
+    onDisconnect: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val coroutineScope = rememberCoroutineScope()
-    val strNoWifi = stringResource(R.string.search_qr_dialog_no_wifi)
-    val strNoPort = stringResource(R.string.search_qr_dialog_no_port)
-    val latestOnDismiss by rememberUpdatedState(onDismiss)
-    val latestOnQuerySubmitted by rememberUpdatedState(onQuerySubmitted)
-
-    var isLoading by remember { mutableStateOf(true) }
-    var serverUrl by remember { mutableStateOf<String?>(null) }
-    var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
     val closeFocus = remember { FocusRequester() }
-    val activeServerRef = remember { AtomicReference<PhoneSearchConfigServer?>(null) }
-    val closedRef = remember { AtomicBoolean(false) }
-    val submittedOnceRef = remember { AtomicBoolean(false) }
-
-    val stopServer: () -> Unit = remember {
-        {
-            closedRef.set(true)
-            runCatching { activeServerRef.getAndSet(null)?.stop() }
-        }
-    }
-    val handleDismiss: () -> Unit = remember(stopServer) {
-        {
-            stopServer()
-            latestOnDismiss()
-        }
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) {
-                handleDismiss()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            stopServer()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        val result = withContext(Dispatchers.IO) {
-            val ip = DeviceIpAddress.get(context)
-            if (ip.isNullOrBlank()) {
-                return@withContext Triple<String?, Bitmap?, String?>(null, null, strNoWifi)
-            }
-            val server = PhoneSearchConfigServer.startOnAvailablePort(
-                onQuerySubmitted = { query ->
-                    if (submittedOnceRef.compareAndSet(false, true)) {
-                        coroutineScope.launch(Dispatchers.Main) {
-                            // Allow NanoHTTPD to flush the 200 OK JSON response before closing the socket.
-                            delay(120)
-                            stopServer()
-                            latestOnQuerySubmitted(query)
-                        }
-                    }
-                },
-            ) ?: return@withContext Triple<String?, Bitmap?, String?>(null, null, strNoPort)
-
-            if (closedRef.get()) {
-                runCatching { server.stop() }
-                return@withContext null
-            }
-            activeServerRef.set(server)
-            val url = "http://$ip:${server.listeningPort}"
-            val bitmap = runCatching { QrCodeGenerator.generate(url, 420, margin = 2) }.getOrNull()
-            Triple<String?, Bitmap?, String?>(url, bitmap, null)
-        }
-        if (result != null && !closedRef.get()) {
-            serverUrl = result.first
-            qrBitmap = result.second
-            errorMessage = result.third
-            isLoading = false
-        }
-    }
 
     LaunchedEffect(Unit) {
         delay(80)
@@ -1617,9 +1568,9 @@ private fun PhoneSearchQrDialog(
     }
 
     NuvioDialog(
-        onDismiss = handleDismiss,
+        onDismiss = onDismiss,
         title = stringResource(R.string.search_qr_dialog_title),
-        width = 500.dp,
+        width = 520.dp,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -1627,7 +1578,7 @@ private fun PhoneSearchQrDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
-                isLoading -> {
+                sessionState.isStarting -> {
                     Text(
                         text = stringResource(R.string.search_qr_dialog_loading),
                         style = androidx.tv.material3.MaterialTheme.typography.bodyMedium,
@@ -1635,16 +1586,38 @@ private fun PhoneSearchQrDialog(
                         textAlign = TextAlign.Center,
                     )
                 }
-                !errorMessage.isNullOrBlank() -> {
+                !sessionState.errorMessage.isNullOrBlank() -> {
                     Text(
-                        text = errorMessage.orEmpty(),
+                        text = sessionState.errorMessage,
                         style = androidx.tv.material3.MaterialTheme.typography.bodyMedium,
                         color = Color(0xFFFFB37A),
                         textAlign = TextAlign.Center,
                     )
                 }
                 else -> {
-                    qrBitmap?.let { bitmap ->
+                    if (sessionState.isClientConnected) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF22C55E).copy(alpha = 0.16f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF22C55E))
+                            )
+                            Text(
+                                text = stringResource(R.string.search_qr_dialog_connected_badge),
+                                style = androidx.tv.material3.MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFFBBF7D0),
+                            )
+                        }
+                    }
+                    sessionState.qrBitmap?.let { bitmap ->
                         Image(
                             bitmap = bitmap.asImageBitmap(),
                             contentDescription = stringResource(R.string.search_qr_dialog_cd),
@@ -1655,7 +1628,7 @@ private fun PhoneSearchQrDialog(
                                 .padding(6.dp),
                         )
                     }
-                    serverUrl?.let { url ->
+                    sessionState.serverUrl?.let { url ->
                         Text(
                             text = url,
                             style = androidx.tv.material3.MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -1669,20 +1642,52 @@ private fun PhoneSearchQrDialog(
                         color = NuvioTheme.colors.TextSecondary,
                         textAlign = TextAlign.Center,
                     )
+                    Text(
+                        text = stringResource(R.string.search_qr_dialog_persistent_hint),
+                        style = androidx.tv.material3.MaterialTheme.typography.bodySmall,
+                        color = NuvioTheme.colors.TextTertiary,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
 
-            Button(
-                onClick = handleDismiss,
-                modifier = Modifier.focusRequester(closeFocus),
-                colors = ButtonDefaults.colors(
-                    containerColor = NuvioTheme.colors.BackgroundCard,
-                    focusedContainerColor = Color.White,
-                    contentColor = NuvioTheme.colors.TextPrimary,
-                    focusedContentColor = Color.Black,
-                ),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = stringResource(R.string.search_qr_dialog_close))
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.focusRequester(closeFocus),
+                    colors = ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        focusedContainerColor = Color.White,
+                        contentColor = NuvioTheme.colors.TextPrimary,
+                        focusedContentColor = Color.Black,
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (sessionState.isActive) {
+                                R.string.search_qr_dialog_close_keep
+                            } else {
+                                R.string.search_qr_dialog_close
+                            }
+                        )
+                    )
+                }
+                if (sessionState.isActive) {
+                    Button(
+                        onClick = onDisconnect,
+                        colors = ButtonDefaults.colors(
+                            containerColor = Color(0xFF7F1D1D),
+                            focusedContainerColor = Color(0xFFDC2626),
+                            contentColor = Color.White,
+                            focusedContentColor = Color.White,
+                        ),
+                    ) {
+                        Text(text = stringResource(R.string.search_qr_dialog_disconnect))
+                    }
+                }
             }
         }
     }

@@ -2529,5 +2529,9 @@
     <string name="tmdb_api_key_qr_dialog_title">Atur TMDB API Key via HP</string>
     <string name="tmdb_api_key_qr_dialog_hint">Scan QR pakai kamera HP di Wi-Fi yang sama untuk menempel atau menghapus TMDB API Key pribadi.</string>
     <string name="tmdb_api_key_qr_dialog_cd">Kode QR TMDB API Key</string>
+    <string name="search_qr_dialog_connected_badge">HP Terhubung — ketikan langsung tampil di TV</string>
+    <string name="search_qr_dialog_persistent_hint">Koneksi HP tetap aktif saat dialog ditutup. Otomatis putus saat ke Home, memutar film, atau aplikasi ke background.</string>
+    <string name="search_qr_dialog_close_keep">Tutup (Tetap Terhubung)</string>
+    <string name="search_qr_dialog_disconnect">Putuskan</string>
 
 </resources>

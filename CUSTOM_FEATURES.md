@@ -4,7 +4,7 @@ Daftar terstruktur seluruh fitur, perbaikan besar, dan tambahan kustom yang suda
 
 - **Branch aktif:** `feat/audio-sync-vad`
 - **Basis fork upstream:** `4cb3e34` (`Merge branch 'hotfix-1.1.1'`)
-- **HEAD terakhir terverifikasi:** `b2621a4` + commit fallback TVMaze 0-key & opsi TMDB API Key via QR HP (**51 commit** non-merge sejak basis fork)
+- **HEAD terakhir terverifikasi:** `bdd1d8f` + commit upgrade QR keyboard HP ketikan realtime & koneksi persisten (**52 commit** non-merge sejak basis fork)
 - **Terakhir diperbarui:** 2027-01-01
 
 ---
@@ -53,8 +53,8 @@ Daftar terstruktur seluruh fitur, perbaikan besar, dan tambahan kustom yang suda
 | Sub-Kategori | Fitur / Tambahan | Ringkasan Cara Kerja | Commit Utama |
 |---|---|---|---|
 | **Backup & Restore Lokal** | Backup/Restore pengaturan via **Web HP (QR LAN)** format JSON | Tanpa perlu akun/token; otomatis menyertakan toggle Mode Ramah Awam & aman (anti-leak API key Gemini di JSON) | `891968e`, `32446c2` |
-| **Pencarian via HP (QR LAN)** | Tombol ikon QR di Search Box + Web mobile lokal (`PhoneSearchConfigServer`) | Scan QR lewat kamera HP di Wi-Fi sama untuk mengetik judul film/series/anime (tombol Cari/Hapus & riwayat 8 ketikan di `localStorage` HP), otomatis tutup QR & langsung cari di TV | `104c148` |
-| **Fallback Rating Episode & Creator/Cast** | **TVMaze 0-Key Public API** + opsi **TMDB API Key via QR HP** (`Settings → TMDB`) | Mengisi rating episode & `Creator and Cast` beserta foto otomatis tanpa API key (skip URL `http://localhost/` mati, tetap prioritaskan AIOMetadata), plus input TMDB API Key pribadi via QR LAN yang aman (tidak masuk backup JSON/log) | `feat(metadata)` |
+| **Pencarian via HP (QR LAN)** | Tombol ikon QR di Search Box + **Ketikan Realtime & Sesi Persisten** (`PhoneSearchConfigServer` + `PhoneSearchSessionRegistry`) | Koneksi tetap hidup di sesi Search (saat dialog ditutup & saat cek Detail→Back, auto-tutup pop-up saat HP tersambung, auto-stop di Home/Player/background), ketikan realtime (`POST /api/live` debounce `120 ms` + `seq` guard), indikator titik aktif di tombol QR, tombol `Putuskan`, & riwayat 8 ketikan di `localStorage` HP | `104c148`, `feat(search)` |
+| **Fallback Rating Episode & Creator/Cast** | **TVMaze 0-Key Public API** + opsi **TMDB API Key via QR HP** (`Settings → TMDB`) | Mengisi rating episode & `Creator and Cast` beserta foto otomatis tanpa API key (skip URL `http://localhost/` mati, tetap prioritaskan AIOMetadata), plus input TMDB API Key pribadi via QR LAN yang aman (tidak masuk backup JSON/log) | `bdd1d8f` |
 | **Cache Cleaner** | Pembersih cache **1-klik** di Settings | Menghapus cache sementara aplikasi agar penyimpanan Android TV tidak penuh | `21dd0c8` |
 | **Lokalisasi (i18n)** | Sinkronisasi string Bahasa Indonesia (`values-in`) & Inggris (`values`) | Menyamakan teks untuk fitur sync, speed test, translate, cache cleaner, dan Mode Ramah Awam | `cd9ef28`, `813a169` |
 

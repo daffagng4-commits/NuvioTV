@@ -2,10 +2,12 @@ package com.nuvio.tv.core.server
 
 import java.io.BufferedInputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.Socket
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,8 +17,14 @@ import org.junit.Test
 class PhoneSearchConfigServerTest {
 
     @Test
-    fun getRootAndIndexHtmlServeMobileSearchPage() {
-        val server = PhoneSearchConfigServer(onQuerySubmitted = {}, port = 0)
+    fun getRootAndIndexHtmlServeMobileSearchPageAndTriggerClientConnected() {
+        val connectedCount = AtomicInteger(0)
+        val server = PhoneSearchConfigServer(
+            onQuerySubmitted = {},
+            onClientConnected = { connectedCount.incrementAndGet() },
+            currentQueryProvider = { "Game of Thrones" },
+            port = 0,
+        )
         server.start(5_000, false)
         try {
             val port = server.listeningPort
@@ -25,6 +33,8 @@ class PhoneSearchConfigServerTest {
                 assertEquals(200, code)
                 assertTrue("Expected text/html for $path, got $contentType", contentType.startsWith("text/html"))
                 assertTrue(body.contains("<form id=\"searchForm\">"))
+                assertTrue(body.contains("/api/live"))
+                assertTrue(body.contains("Terhubung ke TV"))
                 assertTrue(body.contains("Cari"))
                 assertTrue(body.contains("Hapus"))
                 assertTrue(body.contains("maxlength=\"120\""))
@@ -33,6 +43,49 @@ class PhoneSearchConfigServerTest {
                 assertFalse("Page must not depend on external https:// CDN", body.contains("src=\"https://"))
                 assertFalse("Page must not depend on external stylesheet CDN", body.contains("href=\"http"))
             }
+            assertEquals(2, connectedCount.get())
+
+            val (statusCode, _, statusBody) = getWithHeaders("http://127.0.0.1:$port/api/status")
+            assertEquals(200, statusCode)
+            assertTrue(statusBody.contains("\"ok\":true"))
+            assertTrue(statusBody.contains("\"query\":\"Game of Thrones\""))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun postLiveDeliversRealtimeTextAllowsEmptyClearAndIgnoresOutOfOrderSeq() {
+        val liveUpdates = mutableListOf<String>()
+        val server = PhoneSearchConfigServer(
+            onQuerySubmitted = {},
+            onLiveQueryChanged = { liveUpdates += it },
+            port = 0,
+        )
+        server.start(5_000, false)
+        try {
+            val port = server.listeningPort
+            val r1 = post("http://127.0.0.1:$port/api/live", """{"query":"game ","seq":1}""")
+            assertEquals(200, r1.first)
+            assertTrue(r1.second.contains("\"query\":\"game \""))
+
+            val r2 = post("http://127.0.0.1:$port/api/live", """{"query":"game of","seq":5}""")
+            assertEquals(200, r2.first)
+            assertTrue(r2.second.contains("\"query\":\"game of\""))
+
+            val rStale = post("http://127.0.0.1:$port/api/live", """{"query":"game o","seq":3}""")
+            assertEquals(200, rStale.first)
+            assertTrue(rStale.second.contains("\"ignored\":true"))
+
+            val rEmpty = post("http://127.0.0.1:$port/api/live", """{"query":"","seq":6}""")
+            assertEquals(200, rEmpty.first)
+            assertTrue(rEmpty.second.contains("\"query\":\"\""))
+
+            val over120 = "a".repeat(121)
+            val rTooLong = post("http://127.0.0.1:$port/api/live", """{"query":"$over120","seq":7}""")
+            assertEquals(400, rTooLong.first)
+
+            assertEquals(listOf("game ", "game of", ""), liveUpdates)
         } finally {
             server.stop()
         }
@@ -89,11 +142,13 @@ class PhoneSearchConfigServerTest {
     }
 
     @Test
-    fun keepAliveConnectionSurvivesInvalidPostFollowedByValidGetAndPostAndHandlesClearAndErrors() {
-        val received = mutableListOf<String>()
+    fun multiSubmitPersistentSessionWorksOverKeepAliveWithoutDisconnect() {
+        val liveUpdates = mutableListOf<String>()
+        val submitted = mutableListOf<String>()
         var clearedCount = 0
         val server = PhoneSearchConfigServer(
-            onQuerySubmitted = { received += it },
+            onQuerySubmitted = { submitted += it },
+            onLiveQueryChanged = { liveUpdates += it },
             onQueryCleared = { clearedCount++ },
             port = 0,
         )
@@ -105,98 +160,44 @@ class PhoneSearchConfigServerTest {
                 val out = socket.getOutputStream()
                 val input = BufferedInputStream(socket.getInputStream())
 
-                // 1) Invalid POST over keep-alive
-                val invalidBody = """{"query":"   "}""".toByteArray(StandardCharsets.UTF_8)
-                out.write(
-                    (
-                        "POST /api/search HTTP/1.1\r\n" +
-                            "Host: 127.0.0.1:$port\r\n" +
-                            "Content-Type: application/json\r\n" +
-                            "Content-Length: ${invalidBody.size}\r\n" +
-                            "Connection: keep-alive\r\n\r\n"
-                        ).toByteArray(StandardCharsets.ISO_8859_1),
-                )
-                out.write(invalidBody)
-                out.flush()
-                val resp1 = readHttpResponse(input)
-                assertEquals(400, resp1.first)
+                sendPost(out, port, "/api/live", """{"query":"dune","seq":1}""", "keep-alive")
+                assertEquals(200, readHttpResponse(input).first)
 
-                // 2) Valid GET on the exact same socket
-                out.write(
-                    (
-                        "GET / HTTP/1.1\r\n" +
-                            "Host: 127.0.0.1:$port\r\n" +
-                            "Connection: keep-alive\r\n\r\n"
-                        ).toByteArray(StandardCharsets.ISO_8859_1),
-                )
-                out.flush()
-                val resp2 = readHttpResponse(input)
-                assertEquals(200, resp2.first)
-                assertTrue(resp2.second.contains("searchForm"))
+                sendPost(out, port, "/api/search", """{"query":"Dune","seq":2}""", "keep-alive")
+                assertEquals(200, readHttpResponse(input).first)
 
-                // 3) Valid POST on the exact same socket
-                val validBody = """{"query":"Interstellar"}""".toByteArray(StandardCharsets.UTF_8)
-                out.write(
-                    (
-                        "POST /api/search HTTP/1.1\r\n" +
-                            "Host: 127.0.0.1:$port\r\n" +
-                            "Content-Type: application/json\r\n" +
-                            "Content-Length: ${validBody.size}\r\n" +
-                            "Connection: keep-alive\r\n\r\n"
-                        ).toByteArray(StandardCharsets.ISO_8859_1),
-                )
-                out.write(validBody)
-                out.flush()
-                val resp3 = readHttpResponse(input)
-                assertEquals(200, resp3.first)
-                assertTrue(resp3.second.contains("Interstellar"))
+                sendPost(out, port, "/api/live", """{"query":"interstellar ","seq":3}""", "keep-alive")
+                assertEquals(200, readHttpResponse(input).first)
 
-                // 4) POST /api/clear drains body cleanly
-                val clearBody = "{}".toByteArray(StandardCharsets.UTF_8)
-                out.write(
-                    (
-                        "POST /api/clear HTTP/1.1\r\n" +
-                            "Host: 127.0.0.1:$port\r\n" +
-                            "Content-Type: application/json\r\n" +
-                            "Content-Length: ${clearBody.size}\r\n" +
-                            "Connection: keep-alive\r\n\r\n"
-                        ).toByteArray(StandardCharsets.ISO_8859_1),
-                )
-                out.write(clearBody)
-                out.flush()
-                val resp4 = readHttpResponse(input)
-                assertEquals(200, resp4.first)
-                assertEquals(1, clearedCount)
+                sendPost(out, port, "/api/search", """{"query":"Interstellar","seq":4}""", "keep-alive")
+                assertEquals(200, readHttpResponse(input).first)
 
-                // 5) Wrong method -> 405, unknown path -> 404
-                out.write(
-                    (
-                        "GET /api/search HTTP/1.1\r\n" +
-                            "Host: 127.0.0.1:$port\r\n" +
-                            "Connection: keep-alive\r\n\r\n"
-                        ).toByteArray(StandardCharsets.ISO_8859_1),
-                )
-                out.flush()
+                // Invalid POST followed by GET and clear must keep socket healthy
+                sendPost(out, port, "/api/search", """{"query":"   "}""", "keep-alive")
+                assertEquals(400, readHttpResponse(input).first)
+
+                sendGet(out, port, "/api/status", "keep-alive")
+                assertEquals(200, readHttpResponse(input).first)
+
+                sendPost(out, port, "/api/clear", """{"seq":6}""", "keep-alive")
+                assertEquals(200, readHttpResponse(input).first)
+
+                sendGet(out, port, "/api/search", "keep-alive")
                 assertEquals(405, readHttpResponse(input).first)
 
-                out.write(
-                    (
-                        "GET /does-not-exist HTTP/1.1\r\n" +
-                            "Host: 127.0.0.1:$port\r\n" +
-                            "Connection: close\r\n\r\n"
-                        ).toByteArray(StandardCharsets.ISO_8859_1),
-                )
-                out.flush()
+                sendGet(out, port, "/does-not-exist", "close")
                 assertEquals(404, readHttpResponse(input).first)
             }
-            assertEquals(listOf("Interstellar"), received)
+            assertEquals(listOf("dune", "interstellar "), liveUpdates)
+            assertEquals(listOf("Dune", "Interstellar"), submitted)
+            assertEquals(1, clearedCount)
         } finally {
             server.stop()
         }
     }
 
     @Test
-    fun sanitizePhoneSearchQueryHandlesControlCharsUnicodeAndExact120Boundary() {
+    fun sanitizePhoneSearchQueryAndLiveQueryHandleBoundaries() {
         assertNull(sanitizePhoneSearchQuery(null))
         assertNull(sanitizePhoneSearchQuery(""))
         assertNull(sanitizePhoneSearchQuery("   \r\n\t "))
@@ -208,6 +209,42 @@ class PhoneSearchConfigServerTest {
         val exact120 = "x".repeat(120)
         assertEquals(exact120, sanitizePhoneSearchQuery(exact120))
         assertNull(sanitizePhoneSearchQuery("x".repeat(121)))
+
+        // Live sanitizer rules
+        assertNull(sanitizePhoneSearchLiveQuery(null))
+        assertEquals("", sanitizePhoneSearchLiveQuery(""))
+        assertEquals("", sanitizePhoneSearchLiveQuery("   "))
+        assertEquals("game ", sanitizePhoneSearchLiveQuery("game "))
+        assertEquals("game of ", sanitizePhoneSearchLiveQuery("game   of  "))
+        assertEquals("game of ", sanitizePhoneSearchLiveQuery("  game\t\nof  "))
+        assertEquals(exact120, sanitizePhoneSearchLiveQuery(exact120))
+        assertEquals("x".repeat(119) + " ", sanitizePhoneSearchLiveQuery("x".repeat(119) + " "))
+        assertNull(sanitizePhoneSearchLiveQuery("x".repeat(121)))
+    }
+
+    @Test
+    fun phoneSearchSessionRegistryStopActiveStopsServerAndIsIdempotent() {
+        var stoppedCount = 0
+        val server = PhoneSearchConfigServer(onQuerySubmitted = {}, port = 0)
+        server.start(5_000, false)
+        try {
+            PhoneSearchSessionRegistry.register(server) { stoppedCount++ }
+            assertTrue(PhoneSearchSessionRegistry.hasActiveSession())
+            assertTrue(server.isAlive)
+
+            PhoneSearchSessionRegistry.stopActive()
+            assertFalse(PhoneSearchSessionRegistry.hasActiveSession())
+            assertFalse(server.isAlive)
+            assertEquals(1, stoppedCount)
+
+            // Idempotent second stop
+            PhoneSearchSessionRegistry.stopActive()
+            assertFalse(PhoneSearchSessionRegistry.hasActiveSession())
+            assertEquals(1, stoppedCount)
+        } finally {
+            server.stop()
+            PhoneSearchSessionRegistry.stopActive()
+        }
     }
 
     private fun getWithHeaders(url: String): Triple<Int, String, String> {
@@ -234,6 +271,38 @@ class PhoneSearchConfigServerTest {
         val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
         conn.disconnect()
         return code to body
+    }
+
+    private fun sendGet(out: OutputStream, port: Int, path: String, connection: String) {
+        out.write(
+            (
+                "GET $path HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$port\r\n" +
+                    "Connection: $connection\r\n\r\n"
+                ).toByteArray(StandardCharsets.ISO_8859_1),
+        )
+        out.flush()
+    }
+
+    private fun sendPost(
+        out: OutputStream,
+        port: Int,
+        path: String,
+        json: String,
+        connection: String,
+    ) {
+        val bytes = json.toByteArray(StandardCharsets.UTF_8)
+        out.write(
+            (
+                "POST $path HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$port\r\n" +
+                    "Content-Type: application/json\r\n" +
+                    "Content-Length: ${bytes.size}\r\n" +
+                    "Connection: $connection\r\n\r\n"
+                ).toByteArray(StandardCharsets.ISO_8859_1),
+        )
+        out.write(bytes)
+        out.flush()
     }
 
     private fun readHttpResponse(input: InputStream): Pair<Int, String> {

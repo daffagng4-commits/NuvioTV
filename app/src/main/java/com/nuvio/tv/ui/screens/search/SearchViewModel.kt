@@ -2,10 +2,15 @@ package com.nuvio.tv.ui.screens.search
 
 import com.nuvio.tv.domain.model.catalogRowLegacyKey
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.qr.QrCodeGenerator
+import com.nuvio.tv.core.server.DeviceIpAddress
+import com.nuvio.tv.core.server.PhoneSearchConfigServer
+import com.nuvio.tv.core.server.PhoneSearchSessionRegistry
 import com.nuvio.tv.data.local.DiscoverSelectionDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.SearchHistoryDataStore
@@ -33,10 +38,14 @@ import com.nuvio.tv.domain.repository.CatalogRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -45,7 +54,24 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
+
+data class PhoneSearchSessionUiState(
+    val isActive: Boolean = false,
+    val isClientConnected: Boolean = false,
+    val serverUrl: String? = null,
+    val qrBitmap: Bitmap? = null,
+    val isStarting: Boolean = false,
+    val errorMessage: String? = null,
+    val showQrDialog: Boolean = false,
+)
+
+sealed interface PhoneSearchUiEffect {
+    data object LiveUpdated : PhoneSearchUiEffect
+    data class QuerySubmitted(val query: String) : PhoneSearchUiEffect
+}
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -64,6 +90,16 @@ class SearchViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    private val _phoneSearchSessionState = MutableStateFlow(PhoneSearchSessionUiState())
+    val phoneSearchSessionState: StateFlow<PhoneSearchSessionUiState> = _phoneSearchSessionState.asStateFlow()
+
+    private val _phoneSearchEffects = MutableSharedFlow<PhoneSearchUiEffect>(extraBufferCapacity = 8)
+    val phoneSearchEffects: SharedFlow<PhoneSearchUiEffect> = _phoneSearchEffects.asSharedFlow()
+
+    private val activePhoneSearchServer = AtomicReference<PhoneSearchConfigServer?>(null)
+    private var phoneSearchStartJob: Job? = null
+    private var autoClosedQrForCurrentSession = false
 
     /** Saved focus state for restoring scroll/focus position after returning from details. */
     var savedFocusRowKey: String? = null
@@ -1192,6 +1228,161 @@ class SearchViewModel @Inject constructor(
 
     private fun catalogKey(addonId: String, addonBaseUrl: String, type: String, catalogId: String): String {
         return catalogRowStableKey(addonId, addonBaseUrl, type, catalogId)
+    }
+
+    fun openPhoneSearchQr() {
+        val existing = activePhoneSearchServer.get()
+        if (existing != null && _phoneSearchSessionState.value.isActive) {
+            _phoneSearchSessionState.update { it.copy(showQrDialog = true, errorMessage = null) }
+            return
+        }
+
+        phoneSearchStartJob?.cancel()
+        autoClosedQrForCurrentSession = false
+        _phoneSearchSessionState.value = PhoneSearchSessionUiState(
+            isStarting = true,
+            showQrDialog = true,
+        )
+
+        phoneSearchStartJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val ip = DeviceIpAddress.get(context)
+                if (ip.isNullOrBlank()) {
+                    return@withContext Triple<PhoneSearchConfigServer?, String?, String?>(
+                        null,
+                        null,
+                        context.getString(R.string.search_qr_dialog_no_wifi),
+                    )
+                }
+                val server = PhoneSearchConfigServer.startOnAvailablePort(
+                    onQuerySubmitted = { submitted -> handlePhoneQuerySubmitted(submitted) },
+                    onQueryCleared = { handlePhoneLiveQueryChanged("") },
+                    onLiveQueryChanged = { liveText -> handlePhoneLiveQueryChanged(liveText) },
+                    onClientConnected = { handlePhoneClientConnected() },
+                    currentQueryProvider = { _uiState.value.query },
+                ) ?: return@withContext Triple<PhoneSearchConfigServer?, String?, String?>(
+                    null,
+                    null,
+                    context.getString(R.string.search_qr_dialog_no_port),
+                )
+                val url = "http://$ip:${server.listeningPort}"
+                Triple<PhoneSearchConfigServer?, String?, String?>(server, url, null)
+            }
+
+            val server = result.first
+            val url = result.second
+            val error = result.third
+            if (server == null || url == null) {
+                _phoneSearchSessionState.update {
+                    it.copy(
+                        isActive = false,
+                        isStarting = false,
+                        errorMessage = error ?: context.getString(R.string.search_qr_dialog_no_port),
+                    )
+                }
+                return@launch
+            }
+
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching { QrCodeGenerator.generate(url, 420, margin = 2) }.getOrNull()
+            }
+            activePhoneSearchServer.set(server)
+            PhoneSearchSessionRegistry.register(server) {
+                onPhoneServerStoppedExternally(server)
+            }
+            _phoneSearchSessionState.update { current ->
+                current.copy(
+                    isActive = true,
+                    serverUrl = url,
+                    qrBitmap = bitmap,
+                    isStarting = false,
+                    errorMessage = null,
+                )
+            }
+        }
+    }
+
+    /** Hides the QR dialog while keeping the phone LAN session alive. */
+    fun dismissPhoneSearchQrDialog() {
+        _phoneSearchSessionState.update { it.copy(showQrDialog = false) }
+    }
+
+    /** Explicitly stops the phone LAN server, clears session state, and closes the dialog. */
+    fun disconnectPhoneSearch() {
+        phoneSearchStartJob?.cancel()
+        phoneSearchStartJob = null
+        autoClosedQrForCurrentSession = false
+        val server = activePhoneSearchServer.getAndSet(null)
+        if (server != null) {
+            PhoneSearchSessionRegistry.unregister(server)
+            runCatching { server.stop() }
+        }
+        _phoneSearchSessionState.value = PhoneSearchSessionUiState()
+    }
+
+    private fun onPhoneServerStoppedExternally(stoppedServer: PhoneSearchConfigServer) {
+        if (activePhoneSearchServer.compareAndSet(stoppedServer, null) || activePhoneSearchServer.get() == null) {
+            autoClosedQrForCurrentSession = false
+            _phoneSearchSessionState.value = PhoneSearchSessionUiState()
+        }
+    }
+
+    private fun handlePhoneClientConnected() {
+        viewModelScope.launch {
+            if (activePhoneSearchServer.get() == null) return@launch
+            val shouldAutoClose = !autoClosedQrForCurrentSession
+            if (shouldAutoClose) {
+                autoClosedQrForCurrentSession = true
+            }
+            _phoneSearchSessionState.update { state ->
+                state.copy(
+                    isClientConnected = true,
+                    showQrDialog = if (shouldAutoClose) false else state.showQrDialog,
+                )
+            }
+        }
+    }
+
+    private fun handlePhoneLiveQueryChanged(liveText: String) {
+        viewModelScope.launch {
+            if (activePhoneSearchServer.get() == null) return@launch
+            val shouldAutoClose = !autoClosedQrForCurrentSession
+            if (shouldAutoClose) {
+                autoClosedQrForCurrentSession = true
+            }
+            _phoneSearchSessionState.update { state ->
+                state.copy(
+                    isClientConnected = true,
+                    showQrDialog = if (shouldAutoClose) false else state.showQrDialog,
+                )
+            }
+            onQueryChanged(liveText)
+            _phoneSearchEffects.tryEmit(PhoneSearchUiEffect.LiveUpdated)
+        }
+    }
+
+    private fun handlePhoneQuerySubmitted(submitted: String) {
+        viewModelScope.launch {
+            if (activePhoneSearchServer.get() == null) return@launch
+            autoClosedQrForCurrentSession = true
+            _phoneSearchSessionState.update { state ->
+                state.copy(
+                    isClientConnected = true,
+                    showQrDialog = false,
+                )
+            }
+            if (_phoneSearchEffects.subscriptionCount.value > 0) {
+                _phoneSearchEffects.tryEmit(PhoneSearchUiEffect.QuerySubmitted(submitted))
+            } else {
+                onQueryChanged(submitted)
+                submitSearch()
+            }
+        }
+    }
+
+    override fun onCleared() {
+        disconnectPhoneSearch()
+        super.onCleared()
     }
 }
 

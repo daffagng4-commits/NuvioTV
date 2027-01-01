@@ -1384,6 +1384,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        com.nuvio.tv.core.server.PhoneSearchSessionRegistry.stopActive()
         externalPlaybackTracker.onExternalPlayerCoveredApp()
         super.onStop()
         startupSyncService.stopPeriodicSurfacePulls()
