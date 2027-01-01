@@ -3687,4 +3687,6 @@
     <string name="stream_smooth_toggle_on">⚡ Smooth ON (%1$s)</string>
     <string name="stream_smooth_retest">↻ Test Speed</string>
     <string name="stream_smooth_testing">Testing speed…</string>
+    <string name="settings_easy_mode_title">Easy Mode</string>
+    <string name="settings_easy_mode_subtitle">When enabled, pressing Play starts the best safe stream (4K/1080p ≤ 20 Mbps priority) without manual source picking. Off = Original Mode.</string>
 </resources>

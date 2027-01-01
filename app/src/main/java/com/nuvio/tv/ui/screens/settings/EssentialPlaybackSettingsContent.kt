@@ -95,6 +95,18 @@ fun EssentialPlaybackSettingsContent(
                         enabled = settings != null
                     )
                     SettingsToggleRow(
+                        title = stringResource(R.string.settings_easy_mode_title),
+                        subtitle = stringResource(R.string.settings_easy_mode_subtitle),
+                        checked = settings?.easyModeEnabled == true,
+                        onToggle = {
+                            val current = settings ?: return@SettingsToggleRow
+                            coroutineScope.launch {
+                                viewModel.setEasyModeEnabled(!current.easyModeEnabled)
+                            }
+                        },
+                        enabled = settings != null
+                    )
+                    SettingsToggleRow(
                         title = stringResource(R.string.autoplay_post_play_recommendations),
                         subtitle = stringResource(R.string.autoplay_post_play_recommendations_sub),
                         checked = settings?.postPlayRecommendationsEnabled == true,

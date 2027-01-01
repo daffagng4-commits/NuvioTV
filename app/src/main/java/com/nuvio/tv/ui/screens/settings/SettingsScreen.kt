@@ -1017,9 +1017,14 @@ private fun SettingsDetailPane(
 @Composable
 private fun EssentialAdvancedSettingsContent(
     experienceModeViewModel: ExperienceModeSettingsViewModel,
-    initialFocusRequester: FocusRequester?
+    initialFocusRequester: FocusRequester?,
+    playbackSettingsViewModel: PlaybackSettingsViewModel = hiltViewModel()
 ) {
     var showConfirmation by remember { mutableStateOf(false) }
+    val playerSettings by playbackSettingsViewModel.playerSettings.collectAsStateWithLifecycle(
+        initialValue = com.nuvio.tv.data.local.PlayerSettings()
+    )
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -1039,6 +1044,16 @@ private fun EssentialAdvancedSettingsContent(
                     Modifier.focusRequester(initialFocusRequester)
                 } else {
                     Modifier
+                }
+            )
+            SettingsToggleRow(
+                title = stringResource(R.string.settings_easy_mode_title),
+                subtitle = stringResource(R.string.settings_easy_mode_subtitle),
+                checked = playerSettings.easyModeEnabled,
+                onToggle = {
+                    scope.launch {
+                        playbackSettingsViewModel.setEasyModeEnabled(!playerSettings.easyModeEnabled)
+                    }
                 }
             )
         }
