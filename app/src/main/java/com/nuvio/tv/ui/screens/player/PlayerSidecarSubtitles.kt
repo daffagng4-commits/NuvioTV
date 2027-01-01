@@ -221,6 +221,7 @@ internal fun PlayerRuntimeController.stopSidecarAddonSubtitle(
     if (clearAutoSync) {
         AutoSyncSyncedSubtitle.clear() // AutoSync hook
         AutoSyncLibassSubtitles.clear(_exoPlayer?.getAssHandlerCompat()) // AutoSync hook
+        stopSubtitleTranslationSession(clearStatus = true)
     }
     sidecarTimedCues = emptyList()
     sidecarOriginalTimedCues = emptyList()
@@ -301,6 +302,11 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
             sidecarOriginalTimedCues = parseResult.cues
             sidecarOriginalSubtitleKey = subtitleKey
             sidecarTimedCues = parseResult.cues
+            onSidecarCuesReadyForTranslation(
+                subtitleKey = subtitleKey,
+                sourceLang = subtitle.lang,
+                timedCues = parseResult.cues,
+            )
             Log.d(
                 PlayerRuntimeController.TAG,
                 "Sidecar subtitle ready id=${subtitle.id} cues=${parseResult.cues.size} " +
@@ -378,6 +384,14 @@ internal fun PlayerRuntimeController.commitPreparedSidecarSubtitle(
     }
     sidecarTimedCues = cues
     lastSidecarCueSignature = null
+    val resolvedNewLang = _uiState.value.selectedAddonSubtitle?.takeIf { it.url == newUrl }?.lang
+        ?: _uiState.value.addonSubtitles.firstOrNull { it.url == newUrl }?.lang
+    onPreparedSidecarSubtitleCommittedForTranslation(
+        expectedCurrentUrl = expectedCurrentUrl,
+        newUrl = newUrl,
+        newLang = resolvedNewLang,
+        timedCues = cues,
+    )
     postToSubtitleView { view ->
         view.setTag(R.id.player_view_sidecar_generation_tag, newUrl)
     }
@@ -417,6 +431,13 @@ internal fun PlayerRuntimeController.startPreparedSidecarSubtitle(
     sidecarOriginalSubtitleKey = newUrl
     sidecarTimedCues = cues
     lastSidecarCueSignature = null
+    val resolvedLang = _uiState.value.selectedAddonSubtitle?.takeIf { it.url == newUrl }?.lang
+        ?: _uiState.value.addonSubtitles.firstOrNull { it.url == newUrl }?.lang
+    onSidecarCuesReadyForTranslation(
+        subtitleKey = newUrl,
+        sourceLang = resolvedLang,
+        timedCues = cues,
+    )
     postToSubtitleView { view ->
         view.setTag(R.id.player_view_sidecar_generation_tag, newUrl)
     }
@@ -435,6 +456,10 @@ internal fun PlayerRuntimeController.startPreparedSidecarSubtitle(
 }
 
 internal fun PlayerRuntimeController.renderSidecarCuesAtCurrentPosition() {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+        mainHandler.post { renderSidecarCuesAtCurrentPosition() }
+        return
+    }
     val cues = sidecarTimedCues
     if (cues.isEmpty() || activeSidecarSubtitleKey == null) return
     val player = _exoPlayer ?: return
@@ -446,15 +471,15 @@ internal fun PlayerRuntimeController.renderSidecarCuesAtCurrentPosition() {
     val active = collectActiveSidecarCues(cues, positionUs)
     val stripSdh = currentPlayerSettingsForReport.subtitleStyle.stripSdh
     // Sign before sanitising, filtering and merging to skip that work while cues are
-    // unchanged. stripSdh is included because it changes what filtering removes.
-    val signature = activeCueSignature(active, stripSdh)
+    // unchanged. stripSdh and translationRevision ensure updates re-render immediately.
+    val signature = activeCueSignature(active, stripSdh) xor subtitleTranslationRevision()
     if (signature == lastSidecarCueSignature) return
     lastSidecarCueSignature = signature
     val sanitized = active.map { SubtitleMojibakeSanitizer.sanitizeCue(it) }
     val filtered = if (stripSdh) SubtitleSdhFilter.filterCues(sanitized) else sanitized
-    val merged = PlayerSubtitleUtils.mergeOverlappingCues(filtered)
     val currentKey = activeSidecarSubtitleKey ?: return
     val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return
+    val merged = applySidecarCueTranslation(currentKey, PlayerSubtitleUtils.mergeOverlappingCues(filtered))
     postToSubtitleView { view ->
         if (
             activeSidecarSubtitleKey == currentKey &&

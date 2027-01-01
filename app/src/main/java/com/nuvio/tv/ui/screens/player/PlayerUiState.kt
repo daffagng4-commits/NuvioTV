@@ -425,6 +425,7 @@ sealed class PlayerEvent {
     data object OnRetry : PlayerEvent()
     data object OnAutoSwitchSourceFromError : PlayerEvent()
     data object OnChooseSourceManuallyFromError : PlayerEvent()
+    data object OnToggleSubtitleTranslateToId : PlayerEvent()
     data object OnReportPlaybackIssue : PlayerEvent()
     data object OnParentalGuideHide : PlayerEvent()
     data class OnShowDisplayModeInfo(val info: DisplayModeInfo) : PlayerEvent()

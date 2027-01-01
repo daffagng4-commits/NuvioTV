@@ -998,7 +998,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                     updateAudioControlAvailability()
                 },
                 onCuesShown = subtitleCueTracker::update,
-                presentCues = { cues -> presentExoCues(cues) }
+                presentCues = { cues -> presentExoCues(cues) },
+                translateEmbeddedCues = ::interceptEmbeddedCuesForTranslation,
             ).setExtensionRendererMode(effectiveDecoderPriority)
                 .setEnableDecoderFallback(true)
                 .setMediaCodecSelector(codecSelector)
@@ -2377,7 +2378,8 @@ private class SubtitleOffsetRenderersFactory(
     private val onPlaybackSpeedAwareAudioSinkCreated: (PlaybackSpeedAwareAudioSink) -> Unit,
     private val onFfmpegAudioRendererChanged: (FfmpegAudioRenderer?) -> Unit,
     private val onCuesShown: (List<Cue>) -> Unit = {},
-    private val presentCues: (List<Cue>) -> List<Cue> = { it }
+    private val presentCues: (List<Cue>) -> List<Cue> = { it },
+    private val translateEmbeddedCues: (List<Cue>) -> List<Cue> = { it },
 ) : DefaultRenderersFactory(context) {
 
     override fun buildVideoRenderers(
@@ -2510,8 +2512,11 @@ private class SubtitleOffsetRenderersFactory(
     ) {
         val normalizingOutput = CueNormalizingTextOutput(
             delegate = SdhFilteringTextOutput(
-                CueTrackingTextOutput(StyledCueTextOutput(output, presentCues), onCuesShown),
-                shouldStripSdhProvider
+                delegate = TranslatingTextOutput(
+                    delegate = CueTrackingTextOutput(StyledCueTextOutput(output, presentCues), onCuesShown),
+                    translateCues = translateEmbeddedCues,
+                ),
+                enabled = shouldStripSdhProvider,
             ),
             shouldNormalizeCuePositionProvider = shouldNormalizeCuePositionProvider,
             isBuiltInSubtitleProvider = isBuiltInSubtitleProvider,
@@ -2566,6 +2571,26 @@ private fun FfmpegAudioRenderer.applyDownmixSettings(
         setAudioOutputChannels(null, 0)
         setDownmixNormalizationEnabled(false)
         setLfeMixLevel(0f)
+    }
+}
+
+private class TranslatingTextOutput(
+    private val delegate: TextOutput,
+    private val translateCues: (List<Cue>) -> List<Cue>,
+) : TextOutput {
+    override fun onCues(cueGroup: CueGroup) {
+        val translated = translateCues(cueGroup.cues)
+        if (translated === cueGroup.cues) {
+            delegate.onCues(cueGroup)
+        } else {
+            delegate.onCues(CueGroup(translated, cueGroup.presentationTimeUs))
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Deprecated("Uses the deprecated Media3 callback for text outputs.")
+    override fun onCues(cues: List<Cue>) {
+        delegate.onCues(translateCues(cues))
     }
 }
 
