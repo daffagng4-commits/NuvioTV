@@ -12,6 +12,7 @@ import com.nuvio.tv.data.remote.api.AnimeSkipTimestamp
 import com.nuvio.tv.data.remote.api.IntroDbApi
 import com.nuvio.tv.data.remote.api.IntroDbSegment
 import com.nuvio.tv.data.remote.api.IntroDbSegmentsResponse
+import com.nuvio.tv.data.remote.api.resolveIntroDbBaseUrl
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -53,17 +54,36 @@ private fun IntroDbSegment?.toSkipIntervalOrNull(type: String): SkipInterval? {
 }
 
 @Singleton
-class SkipIntroRepository @Inject constructor(
+class SkipIntroRepository internal constructor(
     private val introDbApi: IntroDbApi,
     private val aniSkipApi: AniSkipApi,
     private val animeSkipApi: AnimeSkipApi,
     private val simklResolver: SimklIdResolver,
     private val animeSkipSettingsDataStore: AnimeSkipSettingsDataStore,
-    private val tmdbService: TmdbService
+    private val tmdbService: TmdbService,
+    introDbBaseUrl: String,
 ) {
+    @Inject
+    constructor(
+        introDbApi: IntroDbApi,
+        aniSkipApi: AniSkipApi,
+        animeSkipApi: AnimeSkipApi,
+        simklResolver: SimklIdResolver,
+        animeSkipSettingsDataStore: AnimeSkipSettingsDataStore,
+        tmdbService: TmdbService,
+    ) : this(
+        introDbApi = introDbApi,
+        aniSkipApi = aniSkipApi,
+        animeSkipApi = animeSkipApi,
+        simklResolver = simklResolver,
+        animeSkipSettingsDataStore = animeSkipSettingsDataStore,
+        tmdbService = tmdbService,
+        introDbBaseUrl = resolveIntroDbBaseUrl(BuildConfig.INTRODB_API_URL),
+    )
+
     private val cache = ConcurrentHashMap<String, List<SkipInterval>>()
     private val animeSkipShowIdCache = ConcurrentHashMap<String, String>()
-    private val introDbConfigured = BuildConfig.INTRODB_API_URL.isNotEmpty()
+    private val introDbConfigured = introDbBaseUrl.isNotBlank()
 
     suspend fun getMovieSkipIntervals(contentId: String?, videoId: String? = null): List<SkipInterval> {
         if (!introDbConfigured) return emptyList()

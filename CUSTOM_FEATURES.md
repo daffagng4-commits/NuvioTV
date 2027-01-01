@@ -4,7 +4,7 @@ Daftar terstruktur seluruh fitur, perbaikan besar, dan tambahan kustom yang suda
 
 - **Branch aktif:** `feat/audio-sync-vad`
 - **Basis fork upstream:** `4cb3e34` (`Merge branch 'hotfix-1.1.1'`)
-- **HEAD terakhir terverifikasi:** `bdd1d8f` + commit upgrade QR keyboard HP ketikan realtime & koneksi persisten (**52 commit** non-merge sejak basis fork)
+- **HEAD terakhir terverifikasi:** `1b8fc6e` + commit aktivasi fallback publik IntroDB untuk Skip Intro, Recap & Credits (**53 commit** non-merge sejak basis fork)
 - **Terakhir diperbarui:** 2027-01-01
 
 ---
@@ -44,6 +44,7 @@ Daftar terstruktur seluruh fitur, perbaikan besar, dan tambahan kustom yang suda
 |---|---|---|---|
 | **Kecepatan Pemutaran** | Rentang `0.25x–3.0x` (termasuk `1.1x, 1.15x, 1.2x`) + 1 tombol terpadu permanen di bar utama | Dialog pilihan kecepatan rapi untuk scroll TV; tampil sebagai 1 tombol tunggal di bar kontrol utama (ikon Speed saat `1.0x` ↔ pill teks kecepatan saat `≠ 1.0x`, tanpa duplikat di menu `>`) | `fe793e2`, `0b95f05` |
 | **Anime Chapter & Skip** | Deteksi chapter OP/ED/Preview anime otomatis | Mengenali alias chapter OP/ED/Preview/Next Episode anime untuk tombol Skip otomatis | `f91ffee` |
+| **Skip Intro, Recap & Credits (IntroDB)** | Aktivasi fallback publik gratis **IntroDB** (`https://api.introdb.app/`, 0 API key) + transisi segmen tumpang tindih | Mengaktifkan tombol `Skip Intro`, `Skip Recap`, `Skip Ending`, dan `Skip Movie Credits` tanpa key (fail-silent bila API down, override via `local.properties` tetap didukung), serta aturan deterministik `endTime` terawal agar segmen `Intro ↔ Recap` tumpang tindih tampil berurutan tanpa saling menelan | `feat(player)` |
 | **Audio & Kalibrasi A/V** | Preset suara 1-klik & alat kalibrasi **Flash-Beep** per perangkat | Menyetel profil suara cepat dan mengukur offset audio/video langsung di TV | `559c1c6` |
 
 ---

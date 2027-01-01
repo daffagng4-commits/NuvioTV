@@ -195,4 +195,43 @@ class SkipIntroVisibilityRulesTest {
     fun `auto-hide remaining duration collapses to 1ms when progress already complete`() {
         assertEquals(1, skipIntroAutoHideRemainingMs(progress = 1f))
     }
+
+    // ── Overlapping segment transitions (Opsi 2A) ──────────────────────────
+
+    @Test
+    fun `overlapping intro and recap picks earliest endTime regardless of list order`() {
+        val introShort = SkipInterval(0.0, 39.01, "intro", "introdb")
+        val recapLong = SkipInterval(0.0, 75.0, "recap", "introdb")
+
+        for (ordered in listOf(listOf(introShort, recapLong), listOf(recapLong, introShort))) {
+            assertEquals(introShort, findActiveSkipInterval(ordered, positionMs = 0L))
+            assertEquals(recapLong, findActiveSkipInterval(ordered, positionMs = 39_010L))
+            assertNull(findActiveSkipInterval(ordered, positionMs = 75_000L))
+        }
+    }
+
+    @Test
+    fun `overlapping recap finishing before intro transitions cleanly from recap to intro`() {
+        val recap = SkipInterval(0.0, 45.0, "recap", "introdb")
+        val introLong = SkipInterval(43.0, 105.0, "intro", "introdb")
+        val list = listOf(introLong, recap)
+
+        assertEquals(recap, findActiveSkipInterval(list, positionMs = 44_000L))
+        assertEquals(introLong, findActiveSkipInterval(list, positionMs = 45_000L))
+    }
+
+    @Test
+    fun `overlapping segments with identical endTime prefer recap over intro`() {
+        val introSame = SkipInterval(0.0, 60.0, "intro", "introdb")
+        val recapSame = SkipInterval(0.0, 60.0, "recap", "introdb")
+
+        assertEquals(recapSame, findActiveSkipInterval(listOf(introSame, recapSame), positionMs = 10_000L))
+        assertEquals(recapSame, findActiveSkipInterval(listOf(recapSame, introSame), positionMs = 10_000L))
+    }
+
+    @Test
+    fun `post credits segment is never returned as active skip interval`() {
+        val postCredits = SkipInterval(5_000.0, 5_060.0, "post-credits", "introdb")
+        assertNull(findActiveSkipInterval(listOf(postCredits), positionMs = 5_010_000L))
+    }
 }
