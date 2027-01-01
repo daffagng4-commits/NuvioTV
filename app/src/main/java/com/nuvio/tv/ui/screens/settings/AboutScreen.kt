@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,10 +26,14 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -39,14 +44,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.core.storage.AppCacheCleaner
 import com.nuvio.tv.ui.components.MemberBrandWordmark
+import com.nuvio.tv.ui.components.NuvioDialog
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AboutScreen(
@@ -74,6 +85,18 @@ fun AboutSettingsContent(
     initialFocusRequester: FocusRequester? = null
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val localBackupViewModel: LocalBackupViewModel = hiltViewModel()
+    val localBackupUiState by localBackupViewModel.uiState.collectAsState()
+    var cacheSizeLabel by remember { mutableStateOf("...") }
+    var showClearCacheDialog by remember { mutableStateOf(false) }
+    var isClearingCache by remember { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        cacheSizeLabel = withContext(Dispatchers.IO) {
+            AppCacheCleaner.measureCache(context.cacheDir).formattedSize
+        }
+    }
     val aboutScrollState = rememberScrollState()
     var firstRowFocused by remember { mutableStateOf(false) }
     val firstRowModifier = Modifier.onFocusChanged { firstRowFocused = it.isFocused }
@@ -146,6 +169,21 @@ fun AboutSettingsContent(
                             }
 
                             SettingsActionRow(
+                                title = stringResource(R.string.local_backup_title),
+                                subtitle = stringResource(R.string.local_backup_row_subtitle),
+                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                onClick = { localBackupViewModel.openBackupDialog() }
+                            )
+
+                            SettingsActionRow(
+                                title = stringResource(R.string.cache_cleaner_title),
+                                subtitle = stringResource(R.string.cache_cleaner_row_subtitle),
+                                value = stringResource(R.string.cache_cleaner_value, cacheSizeLabel),
+                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                onClick = { showClearCacheDialog = true }
+                            )
+
+                            SettingsActionRow(
                                 title = stringResource(R.string.about_privacy_policy),
                                 subtitle = stringResource(R.string.about_privacy_policy_subtitle),
                                 trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
@@ -185,6 +223,57 @@ fun AboutSettingsContent(
                     }
                 }
                 SettingsVerticalScrollIndicators(state = aboutScrollState)
+            }
+        }
+    }
+
+    if (localBackupUiState.isDialogOpen) {
+        LocalBackupDialog(
+            uiState = localBackupUiState,
+            onConfirmRestore = { localBackupViewModel.confirmPendingRestore() },
+            onRejectRestore = { localBackupViewModel.rejectPendingRestore() },
+            onDismiss = { localBackupViewModel.closeDialog() }
+        )
+    }
+
+    if (showClearCacheDialog) {
+        NuvioDialog(
+            onDismiss = { if (!isClearingCache) showClearCacheDialog = false },
+            title = stringResource(R.string.cache_cleaner_dialog_title),
+            subtitle = stringResource(R.string.cache_cleaner_dialog_subtitle, cacheSizeLabel),
+            suppressFirstKeyUp = false
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)) {
+                Text(
+                    text = stringResource(R.string.cache_cleaner_dialog_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NuvioTheme.colors.TextSecondary
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)) {
+                    Button(
+                        enabled = !isClearingCache,
+                        onClick = {
+                            isClearingCache = true
+                            scope.launch {
+                                val updatedSize = withContext(Dispatchers.IO) {
+                                    AppCacheCleaner.clearSafeCaches(context)
+                                    AppCacheCleaner.measureCache(context.cacheDir).formattedSize
+                                }
+                                cacheSizeLabel = updatedSize
+                                isClearingCache = false
+                                showClearCacheDialog = false
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.cache_cleaner_btn_confirm))
+                    }
+                    Button(
+                        enabled = !isClearingCache,
+                        onClick = { showClearCacheDialog = false }
+                    ) {
+                        Text(stringResource(R.string.local_backup_btn_cancel))
+                    }
+                }
             }
         }
     }

@@ -120,6 +120,8 @@ internal fun PlaybackSettingsDialogs(
     installedAddonNames: List<String>,
     enabledPluginNames: List<String>,
     onUpdate: PlaybackSettingsUpdate,
+    onLoadDeviceAudioDelay: suspend () -> Pair<String, Int> = { "Default Output" to 0 },
+    onSaveDeviceAudioDelay: suspend (Int) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     when (dialog) {
@@ -149,7 +151,14 @@ internal fun PlaybackSettingsDialogs(
         )
         else -> {
             AutoPlaySettingsDialogs(dialog, settings, installedAddonNames, enabledPluginNames, onUpdate, onDismiss)
-            AudioSettingsDialogs(dialog, settings, onUpdate, onDismiss)
+            AudioSettingsDialogs(
+                dialog = dialog,
+                settings = settings,
+                onUpdate = onUpdate,
+                onLoadDeviceAudioDelay = onLoadDeviceAudioDelay,
+                onSaveDeviceAudioDelay = onSaveDeviceAudioDelay,
+                onDismiss = onDismiss
+            )
             SubtitleSettingsDialogs(dialog, settings, onUpdate, onDismiss)
             VideoSettingsDialogs(dialog, settings, onUpdate, onDismiss)
             P2pSettingsDialogs(dialog, p2p, onUpdate, onDismiss)

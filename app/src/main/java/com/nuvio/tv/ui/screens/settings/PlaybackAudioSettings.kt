@@ -12,6 +12,7 @@ import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.displayName
+import com.nuvio.tv.ui.screens.player.AudioSoundPreset
 
 @Composable
 internal fun PlaybackAudioSection(
@@ -54,6 +55,15 @@ internal fun PlaybackAudioSection(
             enabled = enabled,
             onClick = { onOpenDialog(PlaybackDialog.NIGHT_MODE) }
         )
+        SettingsActionRow(
+            title = stringResource(R.string.audio_sound_preset_title),
+            subtitle = stringResource(R.string.audio_sound_preset_sub),
+            value = audioSoundPresetLabel(
+                AudioSoundPreset.matchingPreset(settings.nightMode, settings.centerMixLevelDb)
+            ),
+            enabled = enabled,
+            onClick = { onOpenDialog(PlaybackDialog.AUDIO_SOUND_PRESET) }
+        )
     }
 
     SettingsToggleRow(
@@ -62,6 +72,13 @@ internal fun PlaybackAudioSection(
         checked = settings.rememberAudioDelayPerDevice,
         onToggle = { onUpdate { setRememberAudioDelayPerDevice(!settings.rememberAudioDelayPerDevice) } },
         enabled = enabled
+    )
+
+    SettingsActionRow(
+        title = stringResource(R.string.audio_av_calibration_title),
+        subtitle = stringResource(R.string.audio_av_calibration_row_sub),
+        enabled = enabled,
+        onClick = { onOpenDialog(PlaybackDialog.AV_SYNC_CALIBRATION) }
     )
 
     if (!isExoEngine) return
@@ -160,10 +177,20 @@ private fun nightModeLabel(mode: NightMode): String = when (mode) {
 }
 
 @Composable
+private fun audioSoundPresetLabel(preset: AudioSoundPreset?): String = when (preset) {
+    AudioSoundPreset.NORMAL -> stringResource(R.string.audio_preset_normal)
+    AudioSoundPreset.CLEAR_DIALOGUE -> stringResource(R.string.audio_preset_clear_dialogue)
+    AudioSoundPreset.NIGHT_MODE -> stringResource(R.string.audio_preset_night_mode)
+    null -> stringResource(R.string.audio_preset_custom)
+}
+
+@Composable
 internal fun AudioSettingsDialogs(
     dialog: PlaybackDialog?,
     settings: PlayerSettings,
     onUpdate: PlaybackSettingsUpdate,
+    onLoadDeviceAudioDelay: suspend () -> Pair<String, Int> = { "Default Output" to 0 },
+    onSaveDeviceAudioDelay: suspend (Int) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     when (dialog) {
@@ -215,6 +242,45 @@ internal fun AudioSettingsDialogs(
                 onUpdate { setNightMode(mode) }
                 onDismiss()
             },
+            onDismiss = onDismiss
+        )
+        PlaybackDialog.AUDIO_SOUND_PRESET -> {
+            val activePreset = AudioSoundPreset.matchingPreset(settings.nightMode, settings.centerMixLevelDb)
+                ?: AudioSoundPreset.NORMAL
+            val options = listOf(
+                SettingsPickerOption(
+                    AudioSoundPreset.NORMAL,
+                    stringResource(R.string.audio_preset_normal),
+                    stringResource(R.string.audio_preset_normal_desc)
+                ),
+                SettingsPickerOption(
+                    AudioSoundPreset.CLEAR_DIALOGUE,
+                    stringResource(R.string.audio_preset_clear_dialogue),
+                    stringResource(R.string.audio_preset_clear_dialogue_desc)
+                ),
+                SettingsPickerOption(
+                    AudioSoundPreset.NIGHT_MODE,
+                    stringResource(R.string.audio_preset_night_mode),
+                    stringResource(R.string.audio_preset_night_mode_desc)
+                ),
+            )
+            SettingsSingleChoiceDialog(
+                title = stringResource(R.string.audio_sound_preset_title),
+                subtitle = stringResource(R.string.audio_sound_preset_sub),
+                options = options,
+                selectedValue = activePreset,
+                onOptionSelected = { preset ->
+                    onUpdate { applyAudioSoundPreset(preset) }
+                    onDismiss()
+                },
+                onDismiss = onDismiss,
+                width = 480.dp,
+                maxHeight = 320.dp
+            )
+        }
+        PlaybackDialog.AV_SYNC_CALIBRATION -> AvSyncCalibrationDialog(
+            onLoadDeviceDelay = onLoadDeviceAudioDelay,
+            onSaveDeviceDelay = onSaveDeviceAudioDelay,
             onDismiss = onDismiss
         )
         PlaybackDialog.DECODER_PRIORITY -> DecoderPriorityDialog(

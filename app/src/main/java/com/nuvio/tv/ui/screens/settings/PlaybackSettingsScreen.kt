@@ -148,6 +148,8 @@ fun PlaybackSettingsContent(
         installedAddonNames = installedAddonNames,
         enabledPluginNames = enabledPluginNames,
         onUpdate = onUpdate,
+        onLoadDeviceAudioDelay = { viewModel.loadCurrentDeviceAudioDelay() },
+        onSaveDeviceAudioDelay = { viewModel.saveCurrentDeviceAudioDelay(it) },
         onDismiss = { openDialog = null }
     )
 }
