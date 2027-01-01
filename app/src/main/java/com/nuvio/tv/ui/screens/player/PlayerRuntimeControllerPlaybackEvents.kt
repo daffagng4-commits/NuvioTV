@@ -2062,6 +2062,18 @@ fun PlayerRuntimeController.onEvent(
             invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
             applySubtitleAutoSyncCue(event.cueStartTimeMs)
         }
+        is PlayerEvent.OnApplySubtitleTwoPointCue -> {
+            invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
+            applySubtitleTwoPointCue(event.cueStartTimeMs)
+        }
+        is PlayerEvent.OnApplySubtitleFpsPreset -> {
+            invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
+            applySubtitleFpsPreset(event.preset)
+        }
+        PlayerEvent.OnResetSubtitleManualSync -> {
+            invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
+            resetSubtitleManualSync()
+        }
         PlayerEvent.OnReloadSubtitleAutoSyncCues -> {
             reloadSubtitleAutoSyncCues()
         }

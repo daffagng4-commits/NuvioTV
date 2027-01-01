@@ -142,10 +142,7 @@ internal fun PlayerRuntimeController.updateAvailableTracks(tracks: Tracks) {
 
                     val hasForcedFlag = (format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0
                     val trackTexts = listOfNotNull(format.label, format.language, format.id)
-                    val nameHintForced = trackTexts.any { it.contains("forced", ignoreCase = true) }
-                    val isSongsAndSigns = trackTexts.any {
-                        it.contains("songs", ignoreCase = true) && it.contains("sign", ignoreCase = true)
-                    }
+                    val isNonDialogue = SubtitleTrackHeuristics.isNonDialogueTrackLabel(trackTexts)
 
                     subtitleTracks.add(
                         TrackInfo(
@@ -155,7 +152,7 @@ internal fun PlayerRuntimeController.updateAvailableTracks(tracks: Tracks) {
                             trackId = format.id,
                             codec = CustomDefaultTrackNameProvider.formatNameFromMime(format.sampleMimeType)
                                 ?: CustomDefaultTrackNameProvider.formatNameFromMime(format.codecs),
-                            isForced = hasForcedFlag || nameHintForced || isSongsAndSigns,
+                            isForced = hasForcedFlag || isNonDialogue,
                             isSelected = isSelected
                         )
                     )
@@ -1788,17 +1785,29 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
         // If internal match is secondary and a primary addon match exists, prefer the addon.
         if (matchedTargetPosition > 0 && addonSubtitlesLoaded) {
             val primaryTarget = targets.first()
-            val primaryAddonMatch = state.addonSubtitles.firstOrNull { subtitle ->
-                PlayerSubtitleUtils.matchesLanguageCode(subtitle.lang, primaryTarget)
-            }
+            val failedStartupUrls = StartupAddonSubtitleFailoverTracker.failedUrls(this, currentStreamUrl)
+            val streamHint = currentSubtitleStreamHint()
+            val primaryAddonMatch = AddonSubtitleFailover.selectNextCandidate(
+                candidates = state.addonSubtitles,
+                targetLanguage = primaryTarget,
+                failedUrls = failedStartupUrls,
+                attemptsSoFar = 0,
+                useForcedSubtitles = false,
+                isForced = SubtitleTrackHeuristics::isNonDialogueAddonSubtitle,
+                streamHint = streamHint,
+                matchesLanguage = PlayerSubtitleUtils::matchesLanguageCode,
+            )
             if (primaryAddonMatch != null) {
                 autoSubtitleSelected = true
                 Log.d(
                     PlayerRuntimeController.TAG,
                     "AUTO_SUB pick addon (primary) over internal (secondary): addon lang=${primaryAddonMatch.lang} vs internal variant=$trackVariant"
                 )
-                selectAddonSubtitle(primaryAddonMatch)
-                maybeRunAutomaticSubtitleSync(primaryAddonMatch) // AutoSync hook
+                selectStartupAddonSubtitleWithFailover(
+                    subtitle = primaryAddonMatch,
+                    targetLanguage = primaryTarget,
+                    useForcedSubtitles = useForcedSubtitles,
+                )
                 return
             }
         }
@@ -1889,31 +1898,118 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
     }
 
     val addonMatch = run {
+        val failedStartupUrls = StartupAddonSubtitleFailoverTracker.failedUrls(this, currentStreamUrl)
+        val streamHint = currentSubtitleStreamHint()
         // Try each target in priority order so primary language is preferred over secondary.
         for (target in targets) {
-            val match = state.addonSubtitles.firstOrNull { subtitle ->
-                (!useForcedSubtitles || !addonSubtitleIsForced(subtitle)) &&
-                    PlayerSubtitleUtils.matchesLanguageCode(subtitle.lang, target)
-            }
+            val match = AddonSubtitleFailover.selectNextCandidate(
+                candidates = state.addonSubtitles,
+                targetLanguage = target,
+                failedUrls = failedStartupUrls,
+                attemptsSoFar = 0,
+                useForcedSubtitles = false,
+                isForced = SubtitleTrackHeuristics::isNonDialogueAddonSubtitle,
+                streamHint = streamHint,
+                matchesLanguage = PlayerSubtitleUtils::matchesLanguageCode,
+            )
             if (match != null) {
                 Log.d(
                     PlayerRuntimeController.TAG,
                     "AUTO_SUB addon fallback: target=$target matched addon lang=${match.lang} id=${match.id} " +
                             "(addons=${state.addonSubtitles.size}, targets=$targets)"
                 )
-                return@run match
+                return@run target to match
             }
         }
         null
     }
     if (addonMatch != null) {
+        val (matchedTarget, matchedSubtitle) = addonMatch
         autoSubtitleSelected = true
-        Log.d(PlayerRuntimeController.TAG, "AUTO_SUB pick addon lang=${addonMatch.lang} id=${addonMatch.id}")
-        selectAddonSubtitle(addonMatch)
-        maybeRunAutomaticSubtitleSync(addonMatch) // AutoSync hook
+        Log.d(PlayerRuntimeController.TAG, "AUTO_SUB pick addon lang=${matchedSubtitle.lang} id=${matchedSubtitle.id}")
+        selectStartupAddonSubtitleWithFailover(
+            subtitle = matchedSubtitle,
+            targetLanguage = matchedTarget,
+            useForcedSubtitles = useForcedSubtitles,
+        )
     } else {
         Log.d(PlayerRuntimeController.TAG, "AUTO_SUB no addon match for targets=$targets")
     }
+}
+
+internal fun PlayerRuntimeController.currentSubtitleStreamHint(): String =
+    listOfNotNull(
+        currentFilename,
+        _uiState.value.currentStreamName,
+        currentStreamDescription,
+        currentStreamUrl,
+    ).filter { it.isNotBlank() }.joinToString(" ")
+
+private fun PlayerRuntimeController.selectStartupAddonSubtitleWithFailover(
+    subtitle: Subtitle,
+    targetLanguage: String,
+    useForcedSubtitles: Boolean,
+    extraAttemptCount: Int = 0,
+) {
+    val streamUrlAtStart = currentStreamUrl
+    val onEmptyOrFailed: () -> Unit = {
+        if (!isUserExplicitSubtitleSelection &&
+            currentStreamUrl == streamUrlAtStart &&
+            _uiState.value.selectedAddonSubtitle?.url == subtitle.url
+        ) {
+            val failedUrls = StartupAddonSubtitleFailoverTracker.recordFailure(
+                owner = this,
+                streamUrl = streamUrlAtStart,
+                failedUrl = subtitle.url,
+            )
+            val state = _uiState.value
+            val next = AddonSubtitleFailover.selectNextCandidate(
+                candidates = state.addonSubtitles,
+                targetLanguage = targetLanguage,
+                failedUrls = failedUrls,
+                attemptsSoFar = extraAttemptCount,
+                useForcedSubtitles = false,
+                isForced = SubtitleTrackHeuristics::isNonDialogueAddonSubtitle,
+                streamHint = currentSubtitleStreamHint(),
+                matchesLanguage = PlayerSubtitleUtils::matchesLanguageCode,
+            )
+            if (next != null) {
+                Log.i(
+                    PlayerRuntimeController.TAG,
+                    "AUTO_SUB failover: skipping empty/failed/junk addon id=${subtitle.id} " +
+                        "-> trying lang=${next.lang} id=${next.id} (extraAttempt=${extraAttemptCount + 1})"
+                )
+                selectStartupAddonSubtitleWithFailover(
+                    subtitle = next,
+                    targetLanguage = targetLanguage,
+                    useForcedSubtitles = useForcedSubtitles,
+                    extraAttemptCount = extraAttemptCount + 1,
+                )
+            } else {
+                val fallbackInternal = findBestInternalSubtitleTrackIndex(
+                    subtitleTracks = state.subtitleTracks,
+                    targets = listOf(targetLanguage),
+                    forcedOnly = false,
+                    normalOnly = true,
+                    selectedAudioTrack = selectedAudioTrackForSubtitleMatching(state),
+                )
+                if (fallbackInternal >= 0) {
+                    Log.i(
+                        PlayerRuntimeController.TAG,
+                        "AUTO_SUB failover: addon candidates exhausted for target=$targetLanguage " +
+                            "-> falling back to internal index=$fallbackInternal"
+                    )
+                    cancelAutomaticSubtitleSync()
+                    selectSubtitleTrack(fallbackInternal)
+                    _uiState.update {
+                        it.copy(selectedSubtitleTrackIndex = fallbackInternal, selectedAddonSubtitle = null)
+                    }
+                }
+            }
+        }
+    }
+    selectAddonSubtitle(subtitle, onSidecarEmptyOrFailed = onEmptyOrFailed)
+    maybeRunAutomaticSubtitleSync(subtitle) // AutoSync hook
 }
 
 internal fun PlayerRuntimeController.startFrameRateProbe(

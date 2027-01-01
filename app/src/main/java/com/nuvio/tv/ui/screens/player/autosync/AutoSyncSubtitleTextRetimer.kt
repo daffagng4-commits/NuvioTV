@@ -1,5 +1,8 @@
 package com.nuvio.tv.ui.screens.player.autosync
 
+import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncModel
+import kotlin.math.roundToLong
+
 /**
  * Applies an AutoSync timeline to a subtitle file's text by rewriting only its timestamps, for
  * players that load the subtitle file themselves (mpv). Styling, positioning and markup stay
@@ -15,10 +18,31 @@ internal object AutoSyncSubtitleTextRetimer {
     private const val ASS_DEFAULT_END_INDEX = 2
     private const val ASS_MIN_DURATION_MS = 10L
 
+    private interface TimeMapper {
+        fun mapStartMs(originalMs: Long): Long
+        fun mapEndMs(originalMs: Long): Long
+    }
+
+    private fun timelineMapper(timeline: AutoSyncTimelineRetimeResult): TimeMapper {
+        val mapper = AutoSyncTimelineTimeMapper(timeline)
+        return object : TimeMapper {
+            override fun mapStartMs(originalMs: Long): Long = mapper.mapStartMs(originalMs)
+            override fun mapEndMs(originalMs: Long): Long = mapper.mapEndMs(originalMs)
+        }
+    }
+
+    private fun modelMapper(model: SubtitleSyncModel): TimeMapper = object : TimeMapper {
+        override fun mapStartMs(originalMs: Long): Long =
+            ((model.mediaTimeUs(originalMs * 1_000L) ?: (originalMs * 1_000L)) / 1_000L)
+                .coerceAtLeast(0L)
+
+        override fun mapEndMs(originalMs: Long): Long = mapStartMs(originalMs)
+    }
+
     fun retime(body: String, timeline: AutoSyncTimelineRetimeResult): String? {
         val text = AutoSyncSubtitleCueParser.cleanText(body)
         if (ttmlRegex.containsMatchIn(text.substring(0, minOf(512, text.length)))) return null
-        val mapper = AutoSyncTimelineTimeMapper(timeline)
+        val mapper = timelineMapper(timeline)
         // Not a prefix sample: embedded [Fonts] or [Graphics] can push [Events] far into the file.
         return if (AutoSyncSubtitleCueParser.hasAssEventsHeader(text)) {
             retimeAss(text, mapper)
@@ -27,8 +51,33 @@ internal object AutoSyncSubtitleTextRetimer {
         }
     }
 
+    /**
+     * Retimes SRT, WebVTT, or ASS/SSA subtitle text using a [SubtitleSyncModel] (used by manual
+     * FPS presets, 2-point calibration, and Audio Sync fallback on libass/MPV).
+     */
+    fun retime(body: String, model: SubtitleSyncModel): String? {
+        val text = AutoSyncSubtitleCueParser.cleanText(body)
+        if (ttmlRegex.containsMatchIn(text.substring(0, minOf(512, text.length)))) return null
+        val mapper = modelMapper(model)
+        return if (AutoSyncSubtitleCueParser.hasAssEventsHeader(text)) {
+            retimeAss(text, mapper)
+        } else {
+            retimeTimingLines(text, mapper)
+        }
+    }
+
+    /**
+     * Retimes an ASS/SSA subtitle text using a [SubtitleSyncModel] while keeping `[Script Info]`,
+     * `[V4+ Styles]`, fonts, positioning, and effects untouched.
+     */
+    fun retimeAss(body: String, model: SubtitleSyncModel): String? {
+        val text = AutoSyncSubtitleCueParser.cleanText(body)
+        if (!AutoSyncSubtitleCueParser.hasAssEventsHeader(text)) return null
+        return retimeAss(text, modelMapper(model))
+    }
+
     /** SRT and WebVTT: every `start --> end` line, keeping cue settings after the end time. */
-    private fun retimeTimingLines(text: String, mapper: AutoSyncTimelineTimeMapper): String? {
+    private fun retimeTimingLines(text: String, mapper: TimeMapper): String? {
         val len = text.length
         val entries = ArrayList<TimingEntry>(maxOf(16, len / 80))
         var pos = 0
@@ -65,7 +114,7 @@ internal object AutoSyncSubtitleTextRetimer {
         lineStart: Int,
         lineEnd: Int,
         arrow: Int,
-        mapper: AutoSyncTimelineTimeMapper,
+        mapper: TimeMapper,
     ): TimingEntry? {
         val startTsFrom = AutoSyncSubtitleCueParser.trimStartIndex(text, lineStart, arrow)
         val startTsTo = AutoSyncSubtitleCueParser.trimEndIndex(text, startTsFrom, arrow)
@@ -123,7 +172,7 @@ internal object AutoSyncSubtitleTextRetimer {
     }
 
     /** ASS/SSA: the Start and End fields of each Dialogue line in [Events]. */
-    private fun retimeAss(text: String, mapper: AutoSyncTimelineTimeMapper): String? {
+    private fun retimeAss(text: String, mapper: TimeMapper): String? {
         val len = text.length
         val out = StringBuilder(len + 64)
         var inEvents = false

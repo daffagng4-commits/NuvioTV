@@ -943,6 +943,8 @@ class PlayerRuntimeController(
 
     fun onCleared() {
         releaseSubtitleTranslation()
+        StartupAddonSubtitleFailoverTracker.clear(this)
+        com.nuvio.tv.ui.screens.player.audiosync.SecondaryFallbackTracker.clear(this)
         playerSession.close()
         stopServerPlayback()
         cancelStreamFallback()

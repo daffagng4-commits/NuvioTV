@@ -242,6 +242,7 @@ internal fun PlayerRuntimeController.stopSidecarAddonSubtitle(
 internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
     subtitle: Subtitle,
     rawBodyLoader: (suspend () -> String)? = null,
+    onEmptyOrFailed: (() -> Unit)? = null,
 ): Boolean {
     if (!canAttachAddonSubtitleViaSidecar(subtitle)) return false
 
@@ -296,7 +297,40 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
                     view.setTag(R.id.player_view_sidecar_generation_tag, null)
                     showSidecarCues(view, emptyList())
                 }
+                onEmptyOrFailed?.invoke()
                 return@launch
+            }
+
+            if (onEmptyOrFailed != null) {
+                val videoDurationMs = _exoPlayer?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+                val rejectReason = SubtitleQualityValidator.validate(
+                    cues = parseResult.cues.map { timed ->
+                        SubtitleCueSample(
+                            startMs = (timed.startTimeUs / 1_000L).coerceAtLeast(0L),
+                            endMs = (timed.endTimeUs / 1_000L).coerceAtLeast(0L),
+                            text = timed.cues.joinToString(" ") { cue -> cue.text?.toString().orEmpty() },
+                        )
+                    },
+                    videoDurationMs = videoDurationMs,
+                    targetLanguage = subtitle.lang,
+                )
+                if (rejectReason != SubtitleRejectReason.OK) {
+                    Log.w(
+                        PlayerRuntimeController.TAG,
+                        "Sidecar startup subtitle rejected reason=$rejectReason id=${subtitle.id} lang=${subtitle.lang}"
+                    )
+                    activeSidecarSubtitleKey = null
+                    activeSidecarGeneration = 0L
+                    sidecarTimedCues = emptyList()
+                    sidecarOriginalTimedCues = emptyList()
+                    sidecarOriginalSubtitleKey = null
+                    postToSubtitleView { view ->
+                        view.setTag(R.id.player_view_sidecar_generation_tag, null)
+                        showSidecarCues(view, emptyList())
+                    }
+                    onEmptyOrFailed.invoke()
+                    return@launch
+                }
             }
 
             sidecarOriginalTimedCues = parseResult.cues
@@ -336,6 +370,7 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
                 view.setTag(R.id.player_view_sidecar_generation_tag, null)
                 showSidecarCues(view, emptyList())
             }
+            onEmptyOrFailed?.invoke()
             // Intentionally no attachAddonSubtitleViaMediaReload — keeps A/V buffer intact.
         }
     }

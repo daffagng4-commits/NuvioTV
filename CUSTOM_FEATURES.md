@@ -5,7 +5,7 @@ Daftar fitur kustom yang telah di-porting bersih (*Clean Transplant*) ke atas ri
 - **Branch aktif:** `feat/daffa-1.2.0`
 - **Basis fork upstream:** `1.2.0` (`b1033f1ab`)
 - **Branch cadangan stabil (beku):** `feat/audio-sync-vad` (`e1d6b8b2c`)
-- **HEAD terakhir terverifikasi:** `74e110067` + commit failover & HUD/ErrorOverlay (**6 commit** non-merge sejak basis `1.2.0`)
+- **HEAD terakhir terverifikasi:** `562b99756` + Commit 3 filter kualitas sub, bridge EN & sync 2-titik/FPS (**9 commit** non-merge sejak basis `1.2.0`)
 - **Terakhir diperbarui:** 2027-01-01
 
 ---
@@ -27,14 +27,23 @@ Daftar fitur kustom yang telah di-porting bersih (*Clean Transplant*) ke atas ri
 |---|---|---|---|
 | **Stream & Network** | Speed test bersama `fast.com` & bar per-addon **`⚡ Lancar`** | Menyatukan mesin uji kecepatan `NetworkSettingsScreen` & `SmoothSpeedProbe` ke `FastComSpeedTester` (cache 20 menit); menambah `DeviceCapabilityInspector` & `SmartSmoothStreamRanker` (0 stream dihapus, hanya diurutkan + badge rekomendasi) dengan bar `smooth_bar_$addonName` stabil & guard fokus D-pad kiri/kanan | `2bfee7d99` |
 | **Stream & Settings** | **Mode Ramah Awam (Easy Mode)** per-profil & Direct AutoPlay `1.2.0` | Ranking 4-kelas 0-hardcode nama addon (`4K → 1080p → 720p`, `≤ 20 Mbps`, Safety-Net fallback, **0 ms pre-flight**, tanpa HTTP pre-flight prober), guard un/install addon (`invalidateIfAddonsChanged`, `canReuseCachedLinkForEasyMode`), Early-Pick 2,5 detik (`1080p/4K`), dan toggle 1-klik di `ProfileSettings`, `EssentialPlayback`, & `EssentialAdvanced` tanpa ubah enum `SettingsCategory`/`PlaybackSection` | `74e110067` |
-| **Player Failover & HUD** | Failover tunggal `1.2.0`, auto-reload video error pendek (`< 90s`), HUD & `ErrorOverlay` | Menyatukan `nextSourceFallbackCandidate` dengan `EasyModeStreamRanker` + `SessionBadStreamBlacklist` (tanpa dua coroutine failover bentrok) & fix timeout Easy Mode `StreamScreenViewModel`; auto-reload klip error pendek (`ShortPlaceholderFailoverPolicy`, maks 4×); tombol pill `Ganti Sumber Secara Otomatis` di dekat waktu kanan bawah HUD + 2-baris `ErrorOverlay` (mempertahankan seluruh aksi `1.2.0`: `Play Without Audio`, `Switch to MPV`, `Report`) + test CI Gelombang 2 (tetap terkunci `workflow_dispatch:`) | `feat(player,ci)` |
+| **Player Failover & HUD** | Failover tunggal `1.2.0`, auto-reload video error pendek (`< 90s`), HUD & `ErrorOverlay` | Menyatukan `nextSourceFallbackCandidate` dengan `EasyModeStreamRanker` + `SessionBadStreamBlacklist` (tanpa dua coroutine failover bentrok) & fix timeout Easy Mode `StreamScreenViewModel`; auto-reload klip error pendek (`ShortPlaceholderFailoverPolicy`, maks 4×); tombol pill `Ganti Sumber Secara Otomatis` di dekat waktu kanan bawah HUD + 2-baris `ErrorOverlay` (mempertahankan seluruh aksi `1.2.0`: `Play Without Audio`, `Switch to MPV`, `Report`) + test CI Gelombang 2 (tetap terkunci `workflow_dispatch:`) | `fb34d4432` |
 
 ---
 
-## 3. Antrean Migrasi Gelombang 3–4
+## 3. Fitur Terpasang — Gelombang 3 (Basis `1.2.0`)
 
-- **Gelombang 3:** Hybrid Auto-Translate Subtitle (Gemini Flash + ML Kit offline), default Audio Sync fallback, ekstensi filter non-dialog & kualitas subtitle.
-- **Gelombang 4:** QR Ketik & Cari Realtime + Sesi Persisten di Search Box, Speed Bar terpadu `0.25x–3.0x`, Backup/Restore Lokal JSON via QR HP, Cache Cleaner 1-klik, Preset Audio & Kalibrasi Flash-Beep, lalu membuka kembali trigger `push:` di `daffa-tv-release.yml` untuk rilis resmi `daffa-latest` berbasis `1.2.0`.
+| Area | Fitur / Perbaikan | Ringkasan Cara Kerja | Commit |
+|---|---|---|---|
+| **Subtranslate Core** | Engine Hybrid Auto-Translate (Gemini Flash + ML Kit Offline `17.0.3`) & QR API Key | Menambah paket `subtranslate/*` (`GeminiSubtitleTranslator` exhaustive outcome, `MlKitOnDeviceTranslator` dengan progres unduh/terjemah, `HybridSubtitleTranslationCoordinator`, `EmbeddedCueGraceBuffer`, `SubtitleTranslateBadge`), `TranslateKeyConfigServer` (drain body keep-alive aman, 0 kebocoran key), UI `Settings → Subtitles`, ProGuard keep rules ML Kit (Sherpa ONNX `1.2.0` tetap utuh), dan 5 unit test | `8f333968a` |
+| **Subtranslate Player** | Integrasi Player Main-Thread-Safe & tombol cepat **`Terjemahkan ke ID`** | Menambah `PlayerRuntimeControllerSubtitleTranslate.kt`, membungkus `StyledCueTextOutput` `1.2.0` dengan `TranslatingTextOutput`, memasang **Main-Thread guard** di `PlayerSidecarSubtitles.kt` (`Looper.myLooper()` check + sync `activeKey`), serta menambah tombol cepat `Translate to ID` / `Terjemahkan ke ID` di rail style `SubtitleSelectionOverlay` | `562b99756` |
+| **Subtitle Quality & AutoSync** | Filter non-dialog/kualitas, Cross-Addon Bridge EN, Sync 2-Titik/FPS & default Audio Sync | Menambah `SubtitleTrackHeuristics`, `SubtitleQualityValidator` (hanya aktif saat startup auto-select), `AutoSyncStartupLanguageFallback` (prioritas format retimable & fallback bahasa sekunder), `CrossAddonReferenceBridge` (aditif di atas `AutoSyncProgressiveSession` `1.2.0`), `SubtitleManualSyncMath` + UI kalibrasi 2-titik & preset FPS (`23.976 ↔ 25 fps`) di `SubtitleTimingDialog` (MPV/libass/sidecar), mengubah default `AudioSyncSettings.fallbackEnabled` menjadi `true` (menghormati `false` user), dan menambah test CI Gelombang 3 (tetap terkunci `workflow_dispatch:`) | `feat(subtitles,autosync,ci)` |
+
+---
+
+## 4. Antrean Migrasi Gelombang 4
+
+- **Gelombang 4:** QR Ketik & Cari Realtime + Sesi Persisten di Search Box, Speed Bar terpadu `0.25x–3.0x` (dan hapus `+85s`), Backup/Restore Lokal JSON via QR HP, Cache Cleaner 1-klik, Preset Audio & Kalibrasi Flash-Beep, lalu membuka kembali trigger `push:` di `daffa-tv-release.yml` untuk rilis resmi `daffa-latest` berbasis `1.2.0`.
 
 ---
 

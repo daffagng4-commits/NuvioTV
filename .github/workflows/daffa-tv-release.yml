@@ -74,7 +74,7 @@ jobs:
             echo "NUVIO_RELEASE_STORE_PASSWORD=${STORE_PASSWORD}"
           } >> "${GITHUB_ENV}"
 
-      - name: Test Wave 1 suites & Build 1 Universal fullRelease APK
+      - name: Test Waves 1-3 suites & Build 1 Universal fullRelease APK
         id: build
         run: |
           set -euo pipefail
@@ -97,8 +97,13 @@ jobs:
             --tests "com.nuvio.tv.data.repository.ImdbEpisodeRatings*" \
             --tests "com.nuvio.tv.data.repository.IntroDb*" \
             --tests "com.nuvio.tv.core.server.TmdbKeyConfigServerTest" \
+            --tests "com.nuvio.tv.core.server.TranslateKeyConfigServerTest" \
             --tests "com.nuvio.tv.ui.screens.player.SkipIntroVisibilityRulesTest" \
+            --tests "com.nuvio.tv.ui.screens.player.subtranslate.*" \
+            --tests "com.nuvio.tv.ui.screens.player.SubtitleTrackHeuristicsTest" \
+            --tests "com.nuvio.tv.ui.screens.player.SubtitleManualSyncMathTest" \
             --tests "com.nuvio.tv.ui.screens.player.audiosync.*" \
+            --tests "com.nuvio.tv.ui.screens.player.autosync.*" \
             --tests "com.nuvio.tv.ui.screens.settings.SettingsCatalogTest" \
             --tests "com.nuvio.tv.ui.screens.settings.SettingsStructureTest" \
             :app:assembleFullRelease \

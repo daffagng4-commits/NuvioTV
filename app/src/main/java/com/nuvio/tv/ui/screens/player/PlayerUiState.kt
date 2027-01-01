@@ -136,6 +136,9 @@ data class PlayerUiState(
     val subtitleAutoSyncError: String? = null,
     val subtitleAutoSyncLoading: Boolean = false,
     val subtitleAutoSyncLoadedTrackKey: String? = null,
+    val subtitleManualSyncAnchor1VideoMs: Long? = null,
+    val subtitleManualSyncAnchor1CueMs: Long? = null,
+    val subtitleManualSyncActiveLabel: String? = null,
     val showSpeedDialog: Boolean = false,
     val showDiscTitlesDialog: Boolean = false,
     /** A Blu-ray's titles, when the stream is one clip of a disc with more than one. */
@@ -396,6 +399,9 @@ sealed class PlayerEvent {
     data object OnDismissSubtitleTimingDialog : PlayerEvent()
     data object OnCaptureSubtitleAutoSyncTime : PlayerEvent()
     data class OnApplySubtitleAutoSyncCue(val cueStartTimeMs: Long) : PlayerEvent()
+    data class OnApplySubtitleTwoPointCue(val cueStartTimeMs: Long) : PlayerEvent()
+    data class OnApplySubtitleFpsPreset(val preset: FpsConversionPreset) : PlayerEvent()
+    data object OnResetSubtitleManualSync : PlayerEvent()
     data object OnReloadSubtitleAutoSyncCues : PlayerEvent()
     data object OnShowSubtitleDelayOverlay : PlayerEvent()
     data object OnHideSubtitleDelayOverlay : PlayerEvent()
