@@ -392,7 +392,11 @@ internal class AudioSyncDecoder(
             SyncLog.i("decoding $mime ${format.channelCount}ch ${format.sampleRate}Hz with ${created.name}")
             return true
         }
-        val software = if (AudioSyncFfmpegDecoder.supports(mime)) {
+        val ffmpegSafe = AudioSyncFfmpegDecoder.isSafeForMime(mime, Process.is64Bit())
+        if (!ffmpegSafe) {
+            SyncLog.i("skipping FFmpeg audio sync decoder for $mime on 32-bit process; using playback tap")
+        }
+        val software = if (ffmpegSafe && AudioSyncFfmpegDecoder.supports(mime)) {
             runCatching { AudioSyncFfmpegDecoder(format) }.onFailure {
                 SyncLog.w("ffmpeg decoder failed for $mime: ${it.message}")
             }.getOrNull()

@@ -44,13 +44,24 @@ private val audioSyncLanguageNames: Map<String, String> by lazy {
     )
 }
 
-internal fun startAudioSyncThread(name: String, body: () -> Unit) {
-    Thread(body, name).apply {
+internal fun startAudioSyncThread(name: String, body: () -> Unit): Thread =
+    Thread(
+        {
+            try {
+                body()
+            } catch (t: Throwable) {
+                SyncLog.w("audio sync thread '$name' failed: ${t.javaClass.simpleName}: ${t.message}")
+            }
+        },
+        name,
+    ).apply {
         isDaemon = true
         priority = Thread.MIN_PRIORITY
+        uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { t, err ->
+            SyncLog.w("uncaught exception on audio sync thread '${t.name}': ${err.javaClass.simpleName}: ${err.message}")
+        }
         start()
     }
-}
 
 internal fun audioSyncIso3Language(value: String, code: String): String? {
     if (code.length == 2 || code.length == 3) {

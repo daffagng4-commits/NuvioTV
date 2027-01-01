@@ -4,6 +4,14 @@ package androidx.media3.decoder.ffmpeg
 
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import java.util.Locale
+
+internal fun isFfmpegAudioSyncSafeForMime(mimeType: String?, is64BitProcess: Boolean): Boolean {
+    if (is64BitProcess) return true
+    val normalized = mimeType?.trim()?.lowercase(Locale.US) ?: return true
+    return normalized != MimeTypes.AUDIO_TRUEHD && normalized != "audio/mlp"
+}
 
 /**
  * Software FFmpeg audio decoder for Nuvio's audio subtitle sync, used when the device has no
@@ -61,5 +69,8 @@ internal class AudioSyncFfmpegDecoder(format: Format) {
 
         fun supports(mimeType: String): Boolean =
             runCatching { FfmpegLibrary.isAvailable() && FfmpegLibrary.supportsFormat(mimeType) }.getOrDefault(false)
+
+        fun isSafeForMime(mimeType: String?, is64BitProcess: Boolean): Boolean =
+            isFfmpegAudioSyncSafeForMime(mimeType, is64BitProcess)
     }
 }
