@@ -591,9 +591,19 @@ internal fun PlayerRuntimeController.tryParsingErrorProbeFallback(
             }
             val userFacingError = error.toDisplayMessage(context)
             if (tryNextStream(userFacingError)) return@launch
+            com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+                url = currentStreamUrl,
+                infoHash = currentInfoHash,
+                fileIdx = currentFileIdx,
+                reason = "error_recovery_exhausted",
+            )
+            val sourceAvailability = computeErrorOverlaySourceAvailability()
             _uiState.update {
                 it.copy(
                     error = userFacingError,
+                    canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+                    canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+                    isSwitchingSourceFromError = false,
                     isBuffering = false,
                     showLoadingOverlay = false,
                     showPauseOverlay = false

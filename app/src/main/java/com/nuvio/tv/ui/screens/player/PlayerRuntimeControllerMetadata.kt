@@ -62,6 +62,7 @@ internal fun PlayerRuntimeController.applyMetaDetails(meta: Meta) {
     metaVideos = meta.videos
     metaGenres = meta.genres
     metaCountry = meta.country
+    metaRuntimeMinutes = resolveExpectedRuntimeMinutes(meta)
     // Fill in content language from meta if not provided via navigation args.
     if (contentLanguage == null) {
         contentLanguage = meta.resolveContentLanguage()
@@ -76,6 +77,17 @@ internal fun PlayerRuntimeController.applyMetaDetails(meta: Meta) {
             isNextEpisodeMetadataResolved = true
         )
     }
+}
+
+internal fun PlayerRuntimeController.resolveExpectedRuntimeMinutes(meta: Meta): Int? {
+    val type = contentType?.trim()?.lowercase()
+    if (type in listOf("series", "tv") && currentSeason != null && currentEpisode != null) {
+        val episodeRuntime = meta.videos.firstOrNull { video ->
+            video.season == currentSeason && video.episode == currentEpisode
+        }?.runtime?.takeIf { it > 0 }
+        if (episodeRuntime != null) return episodeRuntime
+    }
+    return meta.runtime?.filter { it.isDigit() }?.toIntOrNull()?.takeIf { it > 0 }
 }
 
 internal fun PlayerRuntimeController.resolveDescription(meta: Meta): String? {

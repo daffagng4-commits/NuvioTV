@@ -637,6 +637,13 @@ class PlayerRuntimeController(
     internal var currentInternalPlayerEngine: InternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
     internal var streamAutoPlayModeSetting: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL
     internal var streamAutoPlayFallbackActive: Boolean = false
+    internal var easyModeEnabled: Boolean = false
+    internal var dvConversionEnabledForRanking: Boolean = false
+    internal var metaRuntimeMinutes: Int? = null
+    internal val shortPlaceholderTriggeredUrls: MutableSet<String> = mutableSetOf()
+    internal var shortPlaceholderConsecutiveAttempts: Int = 0
+    internal var autoFailoverSwitchJob: Job? = null
+    internal var isAutoFailoverSwitchInProgress: Boolean = false
     internal var streamAutoPlayFallbackMaxSources: Int = PlayerSettings.DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
     internal var streamAutoPlayFallbackStartupTimeoutSeconds: Int =
         PlayerSettings.DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS

@@ -2496,13 +2496,28 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
                 ?: AutoPlayResolveAttempt.Failed(Unit)
         },
         nextCandidate = { failed, triedKeys ->
+            val device = if (settings.easyModeEnabled) {
+                com.nuvio.tv.ui.screens.stream.DeviceCapabilityInspector.inspect(
+                    context = context,
+                    dvConversionEnabled = dvConversionEnabledForRanking,
+                )
+            } else {
+                null
+            }
             nextSourceFallbackCandidate(
                 streams = streams,
                 settings = settings,
                 installedAddonNames = installedAddonNames,
                 triedKeys = triedKeys,
                 failedAddonName = failed.addonName,
-                failedInfoHash = failed.getEffectiveInfoHash()
+                failedInfoHash = failed.getEffectiveInfoHash(),
+                device = device,
+                blacklist = if (settings.easyModeEnabled) {
+                    com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store
+                } else {
+                    null
+                },
+                fallbackRuntimeMinutes = metaRuntimeMinutes,
             )?.also { next ->
                 Log.i(
                     PlayerRuntimeController.TAG,
@@ -2595,4 +2610,322 @@ private fun List<AddonStreams>.withoutAddonsWhenContinuingPlugin(bingeGroup: Str
         }
         if (streams.isEmpty()) null else group.copy(streams = streams)
     }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun PlayerRuntimeController.combinedAvailableStreams(rawCandidates: List<Stream>): List<Stream> {
+    val primaryKey = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.buildKey(
+        type = contentType,
+        videoId = currentVideoId ?: contentId,
+        season = currentSeason,
+        episode = currentEpisode,
+    )
+    var easyModeCached = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.get(primaryKey)
+    if (easyModeCached.isEmpty() &&
+        !currentVideoId.isNullOrBlank() &&
+        !contentId.isNullOrBlank() &&
+        !contentId.equals(currentVideoId, ignoreCase = true)
+    ) {
+        val fallbackKey = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.buildKey(
+            type = contentType,
+            videoId = contentId,
+            season = currentSeason,
+            episode = currentEpisode,
+        )
+        easyModeCached = com.nuvio.tv.ui.screens.stream.EasyModeRankedStreamsHolder.get(fallbackKey)
+    }
+    if (easyModeCached.isEmpty()) return rawCandidates
+    if (rawCandidates.isEmpty()) return easyModeCached
+    val merged = ArrayList<Stream>(easyModeCached.size + rawCandidates.size)
+    val seen = HashSet<String>(easyModeCached.size + rawCandidates.size)
+    for (stream in easyModeCached) {
+        if (seen.add(StreamAutoFailoverPolicy.failoverKey(stream))) {
+            merged.add(stream)
+        }
+    }
+    for (stream in rawCandidates) {
+        if (seen.add(StreamAutoFailoverPolicy.failoverKey(stream))) {
+            merged.add(stream)
+        }
+    }
+    return merged
+}
+
+internal data class ErrorOverlaySourceAvailability(
+    val canAutoSwitch: Boolean,
+    val canChooseManually: Boolean,
+)
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun PlayerRuntimeController.computeErrorOverlaySourceAvailability(): ErrorOverlaySourceAvailability {
+    val hasRequest = currentSourceStreamsRequest() != null
+    val merged = combinedAvailableStreams(_uiState.value.sourceAllStreams)
+    val hasCachedRemaining = if (merged.isNotEmpty()) {
+        val device = com.nuvio.tv.ui.screens.stream.DeviceCapabilityInspector.inspect(
+            context = context,
+            dvConversionEnabled = dvConversionEnabledForRanking,
+        )
+        ErrorOverlaySourceActionsPolicy.hasRemainingAutoSwitchCandidate(
+            candidates = merged,
+            currentUrl = currentStreamUrl,
+            currentInfoHash = currentInfoHash,
+            currentFileIdx = currentFileIdx,
+            blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
+            easyModeEnabled = easyModeEnabled,
+            device = device,
+            fallbackRuntimeMinutes = metaRuntimeMinutes,
+        )
+    } else {
+        hasRequest
+    }
+    return ErrorOverlaySourceAvailability(
+        canAutoSwitch = hasCachedRemaining,
+        canChooseManually = merged.isNotEmpty() || hasRequest,
+    )
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun PlayerRuntimeController.showShortInfoToast(messageRes: Int) {
+    _uiState.update {
+        it.copy(
+            showPlayerEngineSwitchInfo = true,
+            playerEngineSwitchInfoText = context.getString(messageRes),
+        )
+    }
+    hidePlayerEngineSwitchInfoJob?.cancel()
+    hidePlayerEngineSwitchInfoJob = scope.launch {
+        delay(2_800L)
+        _uiState.update { state -> state.copy(showPlayerEngineSwitchInfo = false) }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun PlayerRuntimeController.tryShortPlaceholderAutoFailover(
+    durationMs: Long,
+    trigger: String,
+): Boolean {
+    if (isReleasingPlayer || isAutoFailoverSwitchInProgress) return false
+    if (_uiState.value.error != null) return false
+    val urlKey = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklistStore.normalizeUrlKey(currentStreamUrl)
+    val shouldFailover = ShortPlaceholderFailoverPolicy.shouldAutoFailoverShortClip(
+        durationMs = durationMs,
+        contentType = contentType,
+        expectedRuntimeMinutes = metaRuntimeMinutes,
+        isLive = _playbackTimeline.value.isLive,
+        alreadyTriggeredForUrl = urlKey != null && urlKey in shortPlaceholderTriggeredUrls,
+    )
+    if (!shouldFailover) return false
+
+    urlKey?.let { shortPlaceholderTriggeredUrls.add(it) }
+    com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+        url = currentStreamUrl,
+        infoHash = currentInfoHash,
+        fileIdx = currentFileIdx,
+        reason = "short_placeholder_video",
+    )
+    Log.w(
+        PlayerRuntimeController.TAG,
+        "SHORT_PLACEHOLDER_FAILOVER($trigger): durationMs=$durationMs " +
+            "attempt=${shortPlaceholderConsecutiveAttempts + 1}/$SHORT_PLACEHOLDER_MAX_CONSECUTIVE_ATTEMPTS"
+    )
+    sourceFallbackJob?.cancel()
+    runCatching { _exoPlayer?.pause() }
+    runCatching { mpvView?.setPaused(true) }
+
+    val publishExhausted: () -> Unit = {
+        isAutoFailoverSwitchInProgress = false
+        val availability = computeErrorOverlaySourceAvailability()
+        cancelNextEpisodeAutoPlayOnFatalError()
+        _uiState.update {
+            it.copy(
+                error = context.getString(com.nuvio.tv.R.string.player_error_short_placeholder_video),
+                canAutoSwitchSourceOnError = availability.canAutoSwitch,
+                canChooseSourceManuallyOnError = availability.canChooseManually,
+                isSwitchingSourceFromError = false,
+                showLoadingOverlay = false,
+                isBuffering = false,
+                playbackEnded = false,
+                postPlayMode = null,
+            )
+        }
+    }
+
+    if (shortPlaceholderConsecutiveAttempts >= SHORT_PLACEHOLDER_MAX_CONSECUTIVE_ATTEMPTS) {
+        publishExhausted()
+        return true
+    }
+    shortPlaceholderConsecutiveAttempts += 1
+    performSwitchToNextAvailableSource(
+        reason = "short_placeholder_video",
+        hideControls = false,
+        preserveAutoSelected = currentStreamUrl == autoSelectedSourceUrl,
+        onExhausted = publishExhausted,
+    )
+    return true
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun PlayerRuntimeController.autoSwitchSourceFromError() {
+    if (isReleasingPlayer) return
+    if (autoFailoverSwitchJob?.isActive == true) return
+    sourceFallbackJob?.cancel()
+    shortPlaceholderConsecutiveAttempts = 0
+    com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+        url = currentStreamUrl,
+        infoHash = currentInfoHash,
+        fileIdx = currentFileIdx,
+        reason = "manual_auto_switch",
+    )
+    performSwitchToNextAvailableSource(
+        reason = "manual_auto_switch",
+        hideControls = _uiState.value.error == null,
+        preserveAutoSelected = currentStreamUrl == autoSelectedSourceUrl,
+        onExhausted = {
+            _uiState.update {
+                it.copy(
+                    isSwitchingSourceFromError = false,
+                    canAutoSwitchSourceOnError = false,
+                )
+            }
+            showShortInfoToast(com.nuvio.tv.R.string.player_error_no_backup_source)
+        },
+    )
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun PlayerRuntimeController.performSwitchToNextAvailableSource(
+    reason: String,
+    hideControls: Boolean,
+    preserveAutoSelected: Boolean,
+    onExhausted: () -> Unit,
+) {
+    val device = com.nuvio.tv.ui.screens.stream.DeviceCapabilityInspector.inspect(
+        context = context,
+        dvConversionEnabled = dvConversionEnabledForRanking,
+    )
+    val cachedCombined = combinedAvailableStreams(_uiState.value.sourceAllStreams)
+    if (cachedCombined.isNotEmpty()) {
+        val next = ErrorOverlaySourceActionsPolicy.selectNextSourceForManualAutoSwitch(
+            candidates = cachedCombined,
+            currentUrl = currentStreamUrl,
+            currentInfoHash = currentInfoHash,
+            currentFileIdx = currentFileIdx,
+            blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
+            easyModeEnabled = easyModeEnabled,
+            device = device,
+            fallbackRuntimeMinutes = metaRuntimeMinutes,
+        )
+        if (next != null) {
+            isAutoFailoverSwitchInProgress = true
+            try {
+                _uiState.update {
+                    it.copy(
+                        error = null,
+                        isSwitchingSourceFromError = false,
+                        showControls = if (hideControls) false else it.showControls,
+                    )
+                }
+                Log.i(PlayerRuntimeController.TAG, "SOURCE_SWITCH($reason): -> ${next.addonName} / ${next.name}")
+                switchToSourceStream(next)
+                if (preserveAutoSelected) {
+                    autoSelectedSourceUrl = currentStreamUrl
+                }
+            } finally {
+                isAutoFailoverSwitchInProgress = false
+            }
+        } else {
+            onExhausted()
+        }
+        return
+    }
+
+    val request = currentSourceStreamsRequest()
+    if (request == null) {
+        onExhausted()
+        return
+    }
+
+    _uiState.update { it.copy(isSwitchingSourceFromError = true) }
+    isAutoFailoverSwitchInProgress = true
+    autoFailoverSwitchJob = scope.launch {
+        val loaded = try {
+            withTimeoutOrNull(4_000L) {
+                var found: List<Stream> = emptyList()
+                streamRepository.getStreamsFromAllAddons(
+                    type = request.type,
+                    videoId = request.videoId,
+                    season = request.season,
+                    episode = request.episode,
+                    forceRefresh = false,
+                    priorityBingeGroup = currentStreamBingeGroup,
+                ).collect { result ->
+                    if (result is NetworkResult.Success) {
+                        val flattened = result.data.flatMap { it.streams }
+                        if (flattened.isNotEmpty()) {
+                            found = flattened
+                        }
+                    }
+                }
+                found
+            }.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            autoFailoverSwitchJob = null
+            isAutoFailoverSwitchInProgress = false
+        }
+
+        if (loaded.isNotEmpty()) {
+            _uiState.update { it.copy(sourceAllStreams = loaded) }
+        }
+        val next = ErrorOverlaySourceActionsPolicy.selectNextSourceForManualAutoSwitch(
+            candidates = combinedAvailableStreams(loaded),
+            currentUrl = currentStreamUrl,
+            currentInfoHash = currentInfoHash,
+            currentFileIdx = currentFileIdx,
+            blacklist = com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.store,
+            easyModeEnabled = easyModeEnabled,
+            device = device,
+            fallbackRuntimeMinutes = metaRuntimeMinutes,
+        )
+        if (next != null) {
+            _uiState.update {
+                it.copy(
+                    error = null,
+                    isSwitchingSourceFromError = false,
+                    showControls = if (hideControls) false else it.showControls,
+                )
+            }
+            Log.i(PlayerRuntimeController.TAG, "SOURCE_SWITCH($reason): -> ${next.addonName} / ${next.name}")
+            switchToSourceStream(next)
+            if (preserveAutoSelected) {
+                autoSelectedSourceUrl = currentStreamUrl
+            }
+        } else {
+            onExhausted()
+        }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun PlayerRuntimeController.chooseSourceManuallyFromError() {
+    val currentAll = _uiState.value.sourceAllStreams
+    if (currentAll.isEmpty()) {
+        val fallbackCached = combinedAvailableStreams(emptyList())
+        if (fallbackCached.isNotEmpty()) {
+            val addons = fallbackCached.map { it.addonName }.distinct()
+            _uiState.update {
+                it.copy(
+                    sourceAllStreams = fallbackCached,
+                    sourceFilteredStreams = fallbackCached,
+                    sourceAvailableAddons = addons,
+                    sourceSelectedAddonFilter = null,
+                )
+            }
+        }
+    }
+    _uiState.update { it.copy(error = null, isSwitchingSourceFromError = false) }
+    showSourcesPanel()
 }

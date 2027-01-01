@@ -15,7 +15,7 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.torrent.TorrentSettings
 import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.core.torrent.TorrentState
-import com.nuvio.tv.ui.screens.player.sourceFallbackKey
+import com.nuvio.tv.ui.screens.player.nextSourceFallbackCandidate
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.tracking.TrackingMediaKind
@@ -1110,16 +1110,25 @@ class StreamScreenViewModel @Inject constructor(
             //   is found use it immediately; otherwise keep waiting until all
             //   addons finish or the hard timeout (60s) forces a fallback.
             val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
-            if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
+            if (isEasyMode) {
+                delay(maxOf(timeoutMs, 10_000L))
+            } else if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
                 delay(timeoutMs)
             }
             timeoutElapsed = true
             val directDebridLoadedByTimeout = !directDebridAvailable ||
                 lastSuccessData?.any { it.addonName in directDebridSourceNames } == true
-            if (!autoSelectTriggered && lastSuccessData != null && directDebridLoadedByTimeout) {
-                applySuccess(lastSuccessData, isAllLoaded = true)
-                if (resolvedAutoPlayTarget) {
+            if (!autoSelectTriggered && !resolvedAutoPlayTarget && !autoPlayHandledForSession &&
+                lastSuccessData != null && directDebridLoadedByTimeout
+            ) {
+                if (isEasyMode) {
+                    runEasyModeSelectionPass(lastSuccessData, isFinalPass = true)
                     autoSelectTriggered = true
+                } else {
+                    applySuccess(lastSuccessData, isAllLoaded = true)
+                    if (resolvedAutoPlayTarget) {
+                        autoSelectTriggered = true
+                    }
                 }
             }
 
@@ -1177,7 +1186,11 @@ class StreamScreenViewModel @Inject constructor(
                     lastSuccessData?.let {
                         if (!autoSelectTriggered) {
                             autoSelectTriggered = true
-                            applySuccess(it, isAllLoaded = true)
+                            if (isEasyMode) {
+                                runEasyModeSelectionPass(it, isFinalPass = true)
+                            } else {
+                                applySuccess(it, isAllLoaded = true)
+                            }
                         }
                     }
                     if (!resolvedAutoPlayTarget || phantomStuck) {
@@ -1925,34 +1938,24 @@ class StreamScreenViewModel @Inject constructor(
                 }
             },
             nextCandidate = { failed, triedKeys ->
-                val candidate = if (settings.easyModeEnabled) {
+                val device = if (settings.easyModeEnabled) {
                     val dvConversionEnabled =
                         settings.dv7HandlingMode != com.nuvio.tv.data.local.Dv7HandlingMode.OFF
-                    val device = DeviceCapabilityInspector.inspect(context, dvConversionEnabled)
-                    val untried = _uiState.value.allStreams.filterNot { candidateStream ->
-                        candidateStream.sourceFallbackKey() in triedKeys ||
-                            SessionBadStreamBlacklist.isBlacklisted(candidateStream) ||
-                            (failed.getEffectiveInfoHash() != null &&
-                                candidateStream.addonName == failed.addonName &&
-                                candidateStream.getEffectiveInfoHash().equals(failed.getEffectiveInfoHash(), ignoreCase = true))
-                    }
-                    EasyModeStreamRanker.rankStreams(
-                        streams = untried,
-                        device = device,
-                        blacklist = SessionBadStreamBlacklist.store,
-                        fallbackRuntimeMinutes = _uiState.value.runtime,
-                    ).firstOrNull()
+                    DeviceCapabilityInspector.inspect(context, dvConversionEnabled)
                 } else {
-                    nextSourceFallbackCandidate(
-                        streams = _uiState.value.allStreams,
-                        settings = settings,
-                        installedAddonNames = autoPlayInstalledAddonNames,
-                        triedKeys = triedKeys,
-                        failedAddonName = failed.addonName,
-                        failedInfoHash = failed.getEffectiveInfoHash()
-                    )
+                    null
                 }
-                candidate?.also { next ->
+                nextSourceFallbackCandidate(
+                    streams = _uiState.value.allStreams,
+                    settings = settings,
+                    installedAddonNames = autoPlayInstalledAddonNames,
+                    triedKeys = triedKeys,
+                    failedAddonName = failed.addonName,
+                    failedInfoHash = failed.getEffectiveInfoHash(),
+                    device = device,
+                    blacklist = if (settings.easyModeEnabled) SessionBadStreamBlacklist.store else null,
+                    fallbackRuntimeMinutes = _uiState.value.runtime,
+                )?.also { next ->
                     Log.i(
                         TAG,
                         "Auto-selected source from ${failed.addonName} could not be resolved, " +

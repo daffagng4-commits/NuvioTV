@@ -87,6 +87,12 @@ jobs:
 
           ./gradlew :app:testFullReleaseUnitTest \
             --tests "com.nuvio.tv.updater.*" \
+            --tests "com.nuvio.tv.core.network.FastComSpeedTesterTest" \
+            --tests "com.nuvio.tv.ui.screens.stream.*" \
+            --tests "com.nuvio.tv.core.player.StreamAutoPlayPolicyTest" \
+            --tests "com.nuvio.tv.ui.screens.player.SourceFallbackTest" \
+            --tests "com.nuvio.tv.ui.screens.player.ShortPlaceholderFailoverPolicyTest" \
+            --tests "com.nuvio.tv.ui.screens.player.StreamAutoFailoverPolicyTest" \
             --tests "com.nuvio.tv.data.repository.TvMaze*" \
             --tests "com.nuvio.tv.data.repository.ImdbEpisodeRatings*" \
             --tests "com.nuvio.tv.data.repository.IntroDb*" \

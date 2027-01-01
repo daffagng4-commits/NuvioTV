@@ -1363,6 +1363,14 @@ internal fun PlayerRuntimeController.initializePlayer(
                         }
 
                         if (playbackState == Player.STATE_READY) {
+                            if (playerDuration > 0L && playerDuration != C.TIME_UNSET) {
+                                if (tryShortPlaceholderAutoFailover(playerDuration, trigger = "exo_ready")) {
+                                    return
+                                }
+                                if (playerDuration > SHORT_ERROR_VIDEO_MAX_DURATION_MS) {
+                                    shortPlaceholderConsecutiveAttempts = 0
+                                }
+                            }
                             if (pendingSeekTelemetryRequestedAtMs > 0L && pendingSeekTelemetryReadyAtMs <= 0L) {
                                 val latencyMs = (System.currentTimeMillis() - pendingSeekTelemetryRequestedAtMs).coerceAtLeast(0L)
                                 pendingSeekTelemetryReadyAtMs = System.currentTimeMillis()
@@ -1465,6 +1473,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                         }
 
                         if (playbackState == Player.STATE_ENDED) {
+                            val endedDuration = maxOf(playerDuration.coerceAtLeast(0L), lastKnownDuration)
+                            if (tryShortPlaceholderAutoFailover(endedDuration, trigger = "exo_ended")) {
+                                return
+                            }
                             // Re-persist diagnostics with the final rebuffer totals (the
                             // first-frame snapshot captured 0, since rebuffers accrue after).
                             Log.i(
@@ -1819,6 +1831,13 @@ internal fun PlayerRuntimeController.initializePlayer(
                         // Fatal error: stop any next-episode auto-play that may have been
                         // armed by a short placeholder ENDED or residual post-play state.
                         cancelNextEpisodeAutoPlayOnFatalError()
+                        com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+                            url = currentStreamUrl,
+                            infoHash = currentInfoHash,
+                            fileIdx = currentFileIdx,
+                            reason = "fatal_error",
+                        )
+                        val sourceAvailability = computeErrorOverlaySourceAvailability()
                         val canSwitchToMpvOnFatal = !clearKeysNeedExoPlayer &&
                             currentInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER &&
                             (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
@@ -1833,6 +1852,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 error = if (audioDrmFailure) "$detailedError\n\n$audioHint" else detailedError,
                                 canPlayWithoutAudio = audioDrmFailure,
                                 showSwitchToMpvErrorAction = canSwitchToMpvOnFatal,
+                                canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+                                canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+                                isSwitchingSourceFromError = false,
                                 showLoadingOverlay = false,
                                 showPauseOverlay = false,
                                 loadingIssueReportVisible = false,
@@ -2091,9 +2113,19 @@ internal fun PlayerRuntimeController.initializePlayer(
             scope.launch {
                 runCatching { playerSettingsDataStore.setLastPlaybackDiagnostics(diagnostics) }
             }
+            com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+                url = currentStreamUrl,
+                infoHash = currentInfoHash,
+                fileIdx = currentFileIdx,
+                reason = "initialize_failed",
+            )
+            val sourceAvailability = computeErrorOverlaySourceAvailability()
             _uiState.update {
                 it.copy(
                     error = displayError,
+                    canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+                    canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+                    isSwitchingSourceFromError = false,
                     showLoadingOverlay = false,
                     loadingIssueReportVisible = false,
                     loadingIssueElapsedMs = 0L

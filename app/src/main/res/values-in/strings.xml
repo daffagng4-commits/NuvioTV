@@ -3482,5 +3482,10 @@
     <string name="stream_smooth_testing">Menguji speed…</string>
     <string name="settings_easy_mode_title">Mode Ramah Awam</string>
     <string name="settings_easy_mode_subtitle">Saat aktif, tekan Play langsung memutar film terbaik (prioritas 4K/1080p ≤ 20 Mbps) tanpa pilih sumber manual. Nonaktif = Mode Ori.</string>
+    <string name="player_error_auto_switch_source">Ganti Sumber Secara Otomatis</string>
+    <string name="player_error_switching_source">Mengganti Sumber…</string>
+    <string name="player_error_choose_source_manual">Pilih Sumber Manual</string>
+    <string name="player_error_no_backup_source">Tidak ada sumber cadangan lain yang tersedia.</string>
+    <string name="player_error_short_placeholder_video">Sumber mengirim video error/tidak tersedia.</string>
 
 </resources>

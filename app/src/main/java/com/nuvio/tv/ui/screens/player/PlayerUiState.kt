@@ -201,6 +201,9 @@ data class PlayerUiState(
     val error: String? = null,
     val canPlayWithoutAudio: Boolean = false,
     val showSwitchToMpvErrorAction: Boolean = false,
+    val canAutoSwitchSourceOnError: Boolean = false,
+    val canChooseSourceManuallyOnError: Boolean = false,
+    val isSwitchingSourceFromError: Boolean = false,
     val playbackIssueReportStatus: PlaybackIssueReportStatus = PlaybackIssueReportStatus.Idle,
     val playbackIssueReportId: String? = null,
     val playbackIssueReportError: String? = null,
@@ -420,6 +423,8 @@ sealed class PlayerEvent {
     data class OnSourceStreamSelected(val stream: Stream) : PlayerEvent()
     data object OnDismissTransientOverlay : PlayerEvent()
     data object OnRetry : PlayerEvent()
+    data object OnAutoSwitchSourceFromError : PlayerEvent()
+    data object OnChooseSourceManuallyFromError : PlayerEvent()
     data object OnReportPlaybackIssue : PlayerEvent()
     data object OnParentalGuideHide : PlayerEvent()
     data class OnShowDisplayModeInfo(val info: DisplayModeInfo) : PlayerEvent()

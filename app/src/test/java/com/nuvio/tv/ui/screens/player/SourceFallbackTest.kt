@@ -4,6 +4,8 @@ import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.screens.stream.DeviceCapabilityProfile
+import com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklistStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -88,6 +90,56 @@ class SourceFallbackTest {
         val regexSettings = settings.copy(streamAutoPlayMode = StreamAutoPlayMode.REGEX_MATCH, streamAutoPlayRegex = "Source 3")
 
         assertEquals(candidates[2], next(candidates, settings = regexSettings))
+    }
+
+    @Test
+    fun easyModeActivatesFallbackOnInternalPlayerOnly() {
+        val easy = PlayerSettings(easyModeEnabled = true, streamAutoPlayMode = StreamAutoPlayMode.MANUAL)
+
+        assertTrue(easy.streamAutoPlayFallbackActive)
+        assertFalse(easy.copy(playerPreference = PlayerPreference.EXTERNAL).streamAutoPlayFallbackActive)
+    }
+
+    @Test
+    fun easyModeFallbackPicksSafeStreamOverHeavyRemuxAndSkipsBlacklisted() {
+        val device = DeviceCapabilityProfile(
+            maxDisplayHeight = 1080,
+            supportsHdr10 = false,
+            supportsDolbyVision = false,
+            dvConversionEnabled = false,
+            hasHwAv1 = false,
+            hasHwHevc10Bit = true,
+            maxHwVideoHeight = 1080,
+        )
+        val blacklist = SessionBadStreamBlacklistStore()
+        val heavyRemux = stream(
+            name = "4K HDR10 BluRay Remux 80 Mbps",
+            url = "https://example.com/remux.mkv",
+        )
+        val safeFirst = stream(
+            name = "1080p WEB-DL 8 Mbps",
+            url = "https://example.com/safe-1.mkv",
+        )
+        val safeSecond = stream(
+            name = "1080p WEB-DL 6 Mbps",
+            url = "https://example.com/safe-2.mkv",
+        )
+        blacklist.markBad(safeFirst, "startup_error")
+
+        val easySettings = PlayerSettings(easyModeEnabled = true, streamAutoPlayMode = StreamAutoPlayMode.MANUAL)
+        val picked = nextSourceFallbackCandidate(
+            streams = listOf(heavyRemux, safeFirst, safeSecond),
+            settings = easySettings,
+            installedAddonNames = setOf("Test"),
+            triedKeys = emptySet(),
+            failedAddonName = "Test",
+            failedInfoHash = null,
+            device = device,
+            blacklist = blacklist,
+            fallbackRuntimeMinutes = 120,
+        )
+
+        assertEquals(safeSecond, picked)
     }
 
     private fun next(

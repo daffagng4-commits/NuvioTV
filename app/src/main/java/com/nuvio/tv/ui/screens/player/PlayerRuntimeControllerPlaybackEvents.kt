@@ -420,6 +420,15 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     if (playerDuration > lastKnownDuration) {
                         lastKnownDuration = playerDuration
                     }
+                    if (playerDuration > 0L) {
+                        if (tryShortPlaceholderAutoFailover(playerDuration, trigger = "mpv_duration")) {
+                            delay(500)
+                            continue
+                        }
+                        if (playerDuration > SHORT_ERROR_VIDEO_MAX_DURATION_MS) {
+                            shortPlaceholderConsecutiveAttempts = 0
+                        }
+                    }
                     val displayPosition = pendingPreviewSeekPosition ?: pos
                     val playingForWatchClock = playingNow && !cacheBuffering
                     mpvDurationGrowth = LivePlaybackUiPolicy.nextDurationGrowth(
@@ -477,6 +486,10 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                         )
                     }
                     if (naturalEnded && !wasEnded) {
+                        if (tryShortPlaceholderAutoFailover(effectiveDuration, trigger = "mpv_eof")) {
+                            delay(500)
+                            continue
+                        }
                         // Short placeholders never set naturalEnded, so they cannot mark
                         // watched or auto-advance (see #2819).
                         handleNaturalPlaybackEnded()
@@ -2162,8 +2175,15 @@ fun PlayerRuntimeController.onEvent(
             filterSourceStreamsByAddon(event.addonName)
         }
         is PlayerEvent.OnSourceStreamSelected -> {
+            shortPlaceholderConsecutiveAttempts = 0
             beginStreamFallbackSession(event.stream, _uiState.value.sourceFilteredStreams.ifEmpty { _uiState.value.sourceAllStreams })
             switchToSourceStream(event.stream)
+        }
+        PlayerEvent.OnAutoSwitchSourceFromError -> {
+            autoSwitchSourceFromError()
+        }
+        PlayerEvent.OnChooseSourceManuallyFromError -> {
+            chooseSourceManuallyFromError()
         }
         PlayerEvent.OnDismissTransientOverlay -> {
             _uiState.update {

@@ -6,6 +6,11 @@ import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.screens.stream.DeviceCapabilityInspector
+import com.nuvio.tv.ui.screens.stream.DeviceCapabilityProfile
+import com.nuvio.tv.ui.screens.stream.EasyModeStreamRanker
+import com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist
+import com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklistStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -58,9 +63,19 @@ internal fun PlayerRuntimeController.restartSourceFallback(
 /** Shows [errorMessage] as the playback error unless the next matching source is tried instead. */
 internal fun PlayerRuntimeController.showErrorUnlessSourceFallback(errorMessage: String) {
     if (tryFallbackToNextSourceAfterError(errorMessage)) return
+    SessionBadStreamBlacklist.markBadUrl(
+        url = currentStreamUrl,
+        infoHash = currentInfoHash,
+        fileIdx = currentFileIdx,
+        reason = "playback_error",
+    )
+    val sourceAvailability = computeErrorOverlaySourceAvailability()
     _uiState.update {
         it.copy(
             error = errorMessage,
+            canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+            canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+            isSwitchingSourceFromError = false,
             isBuffering = false,
             showLoadingOverlay = false,
             showPauseOverlay = false
@@ -76,7 +91,7 @@ internal fun PlayerRuntimeController.showErrorUnlessSourceFallback(errorMessage:
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
 internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMessage: String): Boolean {
-    if (sourceFallbackJob?.isActive == true) return true
+    if (sourceFallbackJob?.isActive == true || autoFailoverSwitchJob?.isActive == true) return true
     if (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled) return false
     if (hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false
     val failedUrl = currentStreamUrl
@@ -92,6 +107,12 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMess
     val failedAddonName = currentAddonName
     val failedInfoHash = state.currentStreamInfoHash ?: navigationArgs.infoHash
     sourceFallbackTriedKeys += "url:$failedUrl"
+    SessionBadStreamBlacklist.markBadUrl(
+        url = failedUrl,
+        infoHash = failedInfoHash,
+        fileIdx = currentFileIdx,
+        reason = "source_fallback_error",
+    )
     val season = currentSeason
     val episode = currentEpisode
 
@@ -101,17 +122,26 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMess
         loadSourceStreams(forceRefresh = false)
         val settings = playerSettingsDataStore.playerSettings.first()
         val installedAddonNames = streamAddonsFor(videoId).map { it.displayName }.toSet()
+        val device = if (settings.easyModeEnabled) {
+            DeviceCapabilityInspector.inspect(context, dvConversionEnabledForRanking)
+        } else {
+            null
+        }
 
         var polls = 0
         while (sourceFallbackAttempts < streamAutoPlayFallbackMaxSources) {
             val sources = _uiState.value
+            val mergedStreams = combinedAvailableStreams(sources.sourceAllStreams)
             val next = nextSourceFallbackCandidate(
-                streams = sources.sourceAllStreams,
+                streams = mergedStreams,
                 settings = settings,
                 installedAddonNames = installedAddonNames,
                 triedKeys = sourceFallbackTriedKeys,
                 failedAddonName = failedAddonName,
-                failedInfoHash = failedInfoHash
+                failedInfoHash = failedInfoHash,
+                device = device,
+                blacklist = SessionBadStreamBlacklist.store,
+                fallbackRuntimeMinutes = metaRuntimeMinutes,
             )
             if (next == null) {
                 val searchDone = !sources.isLoadingSourceStreams &&
@@ -128,6 +158,7 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMess
                 as? DirectDebridPlayableResult.Success)?.stream
             val url = playable?.getStreamUrl()
             if (playable == null || url.isNullOrBlank() || url == failedUrl) {
+                SessionBadStreamBlacklist.markBad(next, "fallback_resolve_failed")
                 Log.d(PlayerRuntimeController.TAG, "Fallback source from ${next.addonName} has no playable link, trying the next one")
                 continue
             }
@@ -143,9 +174,13 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMess
 
         // The last source that failed may have been saved for reuse.
         streamCacheKey?.let { streamLinkCacheDataStore.remove(it) }
+        val sourceAvailability = computeErrorOverlaySourceAvailability()
         _uiState.update {
             it.copy(
                 error = errorMessage,
+                canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+                canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+                isSwitchingSourceFromError = false,
                 isBuffering = false,
                 showLoadingOverlay = false,
                 showPauseOverlay = false
@@ -165,12 +200,25 @@ internal fun nextSourceFallbackCandidate(
     installedAddonNames: Set<String>,
     triedKeys: Set<String>,
     failedAddonName: String?,
-    failedInfoHash: String?
+    failedInfoHash: String?,
+    device: DeviceCapabilityProfile? = null,
+    blacklist: SessionBadStreamBlacklistStore? = null,
+    fallbackRuntimeMinutes: Int? = null,
 ): Stream? {
     val untried = streams.filterNot { stream ->
         stream.sourceFallbackKey() in triedKeys ||
+            blacklist?.isBlacklisted(stream) == true ||
             (failedInfoHash != null && stream.addonName == failedAddonName &&
                 stream.getEffectiveInfoHash().equals(failedInfoHash, ignoreCase = true))
+    }
+    if (settings.easyModeEnabled) {
+        val effectiveDevice = device ?: DeviceCapabilityProfile()
+        return EasyModeStreamRanker.rankStreams(
+            streams = untried,
+            device = effectiveDevice,
+            blacklist = blacklist ?: SessionBadStreamBlacklistStore(),
+            fallbackRuntimeMinutes = fallbackRuntimeMinutes,
+        ).firstOrNull()
     }
     return StreamAutoPlaySelector.selectAutoPlayStream(
         streams = untried,

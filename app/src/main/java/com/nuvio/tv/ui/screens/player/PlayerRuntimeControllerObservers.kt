@@ -429,6 +429,9 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             currentInternalPlayerEngine = resolvedInternalPlayerEngine
             streamAutoPlayModeSetting = settings.streamAutoPlayMode
             streamAutoPlayFallbackActive = settings.streamAutoPlayFallbackActive
+            easyModeEnabled = settings.easyModeEnabled
+            dvConversionEnabledForRanking =
+                settings.dv7HandlingMode != com.nuvio.tv.data.local.Dv7HandlingMode.OFF
             streamAutoPlayFallbackMaxSources = settings.streamAutoPlayFallbackMaxSources
             streamAutoPlayFallbackStartupTimeoutSeconds = settings.streamAutoPlayFallbackStartupTimeoutSeconds
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled
@@ -1046,10 +1049,20 @@ internal fun PlayerRuntimeController.handleVc1PlaybackFailure(errorMessage: Stri
     // An auto-selected source tries the next matching one before showing the VC-1 error.
     if (tryFallbackToNextSourceAfterError(displayMessage)) return
     cancelNextEpisodeAutoPlayOnFatalError()
+    com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+        url = currentStreamUrl,
+        infoHash = currentInfoHash,
+        fileIdx = currentFileIdx,
+        reason = "vc1_fatal_error",
+    )
+    val sourceAvailability = computeErrorOverlaySourceAvailability()
     _uiState.update {
         it.copy(
             error = displayMessage,
             showSwitchToMpvErrorAction = !clearKeysNeedExoPlayer,
+            canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+            canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+            isSwitchingSourceFromError = false,
             isPlaying = false,
             showControls = false,
             isBuffering = false,

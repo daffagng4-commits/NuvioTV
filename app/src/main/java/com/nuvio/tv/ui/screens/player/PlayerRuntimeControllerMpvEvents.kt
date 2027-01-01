@@ -304,10 +304,20 @@ internal fun PlayerRuntimeController.handleMpvPlaybackError(
 
         finishLoadingDiagnostics("mpv_error")
         cancelNextEpisodeAutoPlayOnFatalError()
+        com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+            url = currentStreamUrl,
+            infoHash = currentInfoHash,
+            fileIdx = currentFileIdx,
+            reason = "mpv_playback_error",
+        )
+        val sourceAvailability = computeErrorOverlaySourceAvailability()
         _uiState.update {
             it.copy(
                 error = detailedError,
                 showSwitchToMpvErrorAction = false,
+                canAutoSwitchSourceOnError = sourceAvailability.canAutoSwitch,
+                canChooseSourceManuallyOnError = sourceAvailability.canChooseManually,
+                isSwitchingSourceFromError = false,
                 showLoadingOverlay = false,
                 showPauseOverlay = false,
                 isBuffering = false,
