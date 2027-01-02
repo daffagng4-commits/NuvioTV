@@ -118,6 +118,8 @@ jobs:
             --tests "com.nuvio.tv.core.server.TranslateKeyConfigServerTest" \
             --tests "com.nuvio.tv.core.server.PhoneSearchConfigServerTest" \
             --tests "com.nuvio.tv.core.server.LocalBackupSerializerTest" \
+            --tests "com.nuvio.tv.core.server.CompanionHubAuthStoreTest" \
+            --tests "com.nuvio.tv.core.server.CompanionHubServerTest" \
             --tests "com.nuvio.tv.core.iptv.*" \
             --tests "com.nuvio.tv.core.server.XtreamConfigServerTest" \
             --tests "com.nuvio.tv.ui.screens.player.IptvLiveReconnectPolicyTest" \

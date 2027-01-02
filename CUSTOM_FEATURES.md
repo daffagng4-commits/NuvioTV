@@ -5,7 +5,7 @@ Daftar fitur kustom yang telah di-porting bersih (*Clean Transplant*) dan diperk
 - **Branch aktif:** `feat/daffa-1.2.0`
 - **Basis fork upstream:** `1.2.0` (`b1033f1ab`)
 - **Branch cadangan stabil (beku):** `feat/audio-sync-vad` (`e1d6b8b2c`)
-- **HEAD terakhir terverifikasi:** `fe74bd7fc` + Commit 3 dokumentasi 5-kolom & matriks CI (**25 commit** non-merge sejak basis `1.2.0`)
+- **HEAD terakhir terverifikasi:** `3ef00bb58` + Commit 3 dokumentasi 5-kolom & matriks CI (**28 commit** non-merge sejak basis `1.2.0`)
 - **Status migrasi:** **100% Selesai — Hardening, Smart Polish & Phase 2 IPTV Lite Aktif (`1.2.x`)**
 - **Terakhir diperbarui:** 2027-01-02
 
@@ -75,7 +75,17 @@ Daftar fitur kustom yang telah di-porting bersih (*Clean Transplant*) dan diperk
 | **Docs & CI Matrix** | Pembaruan `CUSTOM_FEATURES.md` & matriks tes CI Fast-Start + Smoothness | **Backend:** `CUSTOM_FEATURES.md`, `.github/workflows/daffa-tv-release.yml` | Mendokumentasikan paket Fast-Start, QR 2-kolom & Smoothness Guard serta menambahkan `IptvLiveStartupPolicyTest` dan `DroppedFrameWatchdogPolicyTest` ke `:app:testFullReleaseUnitTest` | `dd1349877` |
 | **IPTV Lite+ (List & Focus)** | Session persistence (`lastWatched` + `Quick Recall`), Hide Categories, `Baru Ditonton` (maks 15) & fix fokus `Back` ke channel terakhir | **Frontend:** `Sidebar → Live TV` (tombol `Lanjutkan: <Channel>`, grup `⏱ Baru Ditonton`, `Kelola Kategori Tersembunyi` & long-press hide, fokus & scroll `Back` tepat ke channel terakhir) · **Backend:** `IptvLiveSessionHolder.kt`, `XtreamChannelPreferencesStore.kt`, `IptvLiveViewModel.kt`, `MainActivity.kt` | Menyimpan `lastWatchedChannel`/`pendingReturnFocusStreamId` melintasi `clear()` (sinkron pasca zap/drawer); menunda recovery fokus sidebar `MainActivity` saat return dari Player; store preferensi 100% bebas kredensial | `f2404ff39` |
 | **IPTV Lite+ (4-Way Switching)** | Zap remote `< / >`, In-Player Channel Drawer (`OK`), tombol **Quick Recall** & `CH+/CH-` | **Frontend:** `Player Live` (remote `< / >` ganti channel, `OK` membuka `IptvInPlayerChannelDrawer` transparan di sisi kiri, tombol `Quick Recall / Last Channel` & `Daftar Channel` di Control Bar + header drawer) · **Backend:** `IptvLiveRemoteKeyPolicy.kt`, `IptvInPlayerChannelDrawer.kt`, `PlayerRuntimeControllerIptv.kt`, `PlayerUiState.kt` | Guard `repeatCount == 0` dan `ACTION_UP` agar tidak bentrok dengan seek VOD; drawer mandiri (LRU maks 3 kategori) menjaga video tetap berjalan di belakang; switch channel 1-koneksi fast-start | `fe74bd7fc` |
-| **Docs & CI Matrix** | Pembaruan `CUSTOM_FEATURES.md` & matriks tes CI Phase 2.1 IPTV Lite+ | **Backend:** `CUSTOM_FEATURES.md`, `.github/workflows/daffa-tv-release.yml` | Mendokumentasikan Phase 2.1 IPTV Lite+ pada skema 5-kolom dan menambahkan `IptvLiveSessionHolderTest`, `IptvLiveRemoteKeyPolicyTest`, dan `XtreamChannelPreferencesStoreTest` ke `:app:testFullReleaseUnitTest` | `chore(docs,ci)` |
+| **Docs & CI Matrix** | Pembaruan `CUSTOM_FEATURES.md` & matriks tes CI Phase 2.1 IPTV Lite+ | **Backend:** `CUSTOM_FEATURES.md`, `.github/workflows/daffa-tv-release.yml` | Mendokumentasikan Phase 2.1 IPTV Lite+ pada skema 5-kolom dan menambahkan `IptvLiveSessionHolderTest`, `IptvLiveRemoteKeyPolicyTest`, dan `XtreamChannelPreferencesStoreTest` ke `:app:testFullReleaseUnitTest` | `ca113cf84` |
+
+---
+
+## 7. Fitur Terpasang — Nuvio Companion Hub (`1.2.x`)
+
+| Area | Fitur / Perbaikan | Lokasi Fitur (Frontend / Backend) | Ringkasan Cara Kerja | Commit |
+|---|---|---|---|---|
+| **Companion Hub Core** | Auth store 256-bit, PIN rate-limit (`5/60s`), `SearchBridge` (`2B`), server port `8099` & web HP 4-tab (`< 35 KB`) | **Frontend:** Web HP `http://<ip>:8099` (4 tab: `Cari`, `Addons`, `Poster/Badge`, `Backup` + PWA manifest Bookmark/Add to Home Screen) · **Backend:** `CompanionHubAuthStore.kt`, `CompanionHubSearchBridge.kt`, `CompanionHubServer.kt`, `CompanionHubWebPage.kt` | Setiap endpoint API terproteksi menolak `401 Unauthorized` tanpa token pairing (`X-Hub-Token` / cookie `HttpOnly; SameSite=Strict`); `Search` hanya aktif jika TV sudah di halaman Search (tidak auto-pindah layar); tidak mengekspos kredensial IPTV maupun key Gemini/TMDB | `7e5406c9b` |
+| **Companion Hub Wiring & TV UI** | Lifecycle foreground-only (`onStart`/`onStop`), `LocalBackupEngine` bersama, wiring `SearchScreen` & dialog 2-kolom `About` | **Frontend:** `Settings → About → Nuvio Companion Hub` (`CompanionHubDialog`: 2-kolom `680.dp` QR pairing 1×, URL tetap `:8099`, PIN 4 digit, `PIN Baru`, `Cabut Semua HP`, toggle aktif) · **Backend:** `CompanionHubManager.kt`, `LocalBackupEngine.kt`, `MainActivity.kt`, `SearchScreen.kt`, `LocalBackupViewModel.kt` | Server hanya aktif selama aplikasi di foreground (0 beban background); menjaga 5 server QR mandiri lama tetap utuh; `LocalBackupSerializerTest` menegaskan 0 kebocoran `"companion"`, `"hubtoken"`, `"pairedtokens"` | `3ef00bb58` |
+| **Docs & CI Matrix** | Pembaruan `CUSTOM_FEATURES.md` (Section 7, 5-kolom) & matriks tes CI Companion Hub | **Backend:** `CUSTOM_FEATURES.md`, `.github/workflows/daffa-tv-release.yml` | Mendokumentasikan Nuvio Companion Hub pada skema 5-kolom permanen dan menambahkan `CompanionHubAuthStoreTest` serta `CompanionHubServerTest` ke `:app:testFullReleaseUnitTest` | `chore(docs,ci)` |
 
 ---
 
