@@ -103,6 +103,8 @@ internal class AudioSpotSampler(
                     return
                 }
                 while (!stop()) {
+                    AudioSyncUiThrottle.awaitIfPaused(stop)
+                    if (stop()) return
                     val index = queue.poll() ?: return
                     taken = index
                     val spotStartMs = spotsMs[index]
@@ -121,7 +123,12 @@ internal class AudioSpotSampler(
                         addConnection()
                     }
                     val endUs = (spotStartMs + spotMs) * 1_000L
+                    var advanceCount = 0
                     while (!stop()) {
+                        if ((advanceCount++ and 63) == 0) {
+                            AudioSyncUiThrottle.awaitIfPaused(stop)
+                            if (stop()) break
+                        }
                         val timeUs = extractor.sampleTime
                         if (timeUs < 0 || timeUs >= endUs) break
                         val spotBytes = connectionBytes.get() - spotStartBytes
@@ -154,7 +161,7 @@ internal class AudioSpotSampler(
         }
 
         addConnection = add@{
-            if (refused.get() || opening.get() || queue.isEmpty() || stop()) return@add
+            if (refused.get() || opening.get() || queue.isEmpty() || stop() || AudioSyncUiThrottle.isPaused()) return@add
             val count = connections.get()
             if (count >= maxWorkers || !runCatching(mayAddConnection).getOrDefault(false)) return@add
             if (!opening.compareAndSet(false, true)) return@add

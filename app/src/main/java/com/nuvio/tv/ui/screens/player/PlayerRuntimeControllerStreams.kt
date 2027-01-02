@@ -2685,7 +2685,7 @@ internal fun PlayerRuntimeController.computeErrorOverlaySourceAvailability(): Er
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-private fun PlayerRuntimeController.showShortInfoToast(messageRes: Int) {
+internal fun PlayerRuntimeController.showShortInfoToast(messageRes: Int) {
     _uiState.update {
         it.copy(
             showPlayerEngineSwitchInfo = true,

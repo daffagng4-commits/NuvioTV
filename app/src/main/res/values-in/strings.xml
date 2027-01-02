@@ -3555,5 +3555,11 @@
     <string name="audio_av_calibration_hint">Gunakan D-pad Kiri/Kanan (±25 ms) hingga suara beep tepat bersamaan dengan kedipan FLASH.</string>
     <string name="audio_av_calibration_reset">Reset (0 ms)</string>
     <string name="audio_av_calibration_save">Simpan</string>
+    <string name="autosync_status_synced_audio">Sinkron · Audio</string>
+    <string name="autosync_status_synced_embedded">Sinkron · Embedded</string>
+    <string name="autosync_status_in_progress_audio">Sinkronisasi · Audio</string>
+    <string name="autosync_status_in_progress_embedded">Sinkronisasi · Embedded</string>
+    <string name="sub_translate_pgs_bridged_toast">Beralih dari subtitle gambar PGS ke subtitle teks untuk diterjemahkan…</string>
+    <string name="sub_translate_pgs_no_text_available">Subtitle gambar (PGS/VobSub) tidak bisa diterjemahkan dan tidak ada subtitle teks yang tersedia.</string>
 
 </resources>

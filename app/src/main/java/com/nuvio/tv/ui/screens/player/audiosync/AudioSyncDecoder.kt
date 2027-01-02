@@ -209,6 +209,10 @@ internal class AudioSyncDecoder(
                     is Item.Sample -> "decoding compressed audio"
                     Item.Discontinuity -> "resetting"
                 }
+                if (item !is Item.Discontinuity) {
+                    AudioSyncUiThrottle.awaitIfPaused { released }
+                    if (released) return
+                }
                 when (item) {
                     is Item.Discontinuity -> {
                         flushCodec()

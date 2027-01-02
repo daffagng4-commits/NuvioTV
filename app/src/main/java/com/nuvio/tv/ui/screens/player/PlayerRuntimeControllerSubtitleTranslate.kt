@@ -89,9 +89,13 @@ private class PlayerSubtitleTranslateHost(
     var manualOverrideEnabled: Boolean? = null
 
     @Volatile
+    var pendingManualTranslateAfterSwitch: Boolean = false
+
+    @Volatile
     var lastEmbeddedRawCues: List<Cue> = emptyList()
 
     fun release() {
+        pendingManualTranslateAfterSwitch = false
         graceBuffer.reset()
         coordinator.cancelSession(clearStatus = true)
         mlKitTranslator.close()
@@ -122,6 +126,10 @@ internal fun PlayerRuntimeController.onSidecarCuesReadyForTranslation(
     val host = translateHost()
     if (host.activeKey != subtitleKey) {
         host.manualOverrideEnabled = null
+    }
+    if (host.pendingManualTranslateAfterSwitch && !SubtitleTranslatePolicy.isIndonesianLanguage(sourceLang)) {
+        host.pendingManualTranslateAfterSwitch = false
+        host.manualOverrideEnabled = true
     }
     host.activeKey = subtitleKey
     host.activeLang = sourceLang
@@ -225,6 +233,10 @@ internal fun PlayerRuntimeController.onEmbeddedTrackSelectedForTranslation(track
     if (host.activeKey != key) {
         host.manualOverrideEnabled = null
     }
+    if (host.pendingManualTranslateAfterSwitch && !isImage && !SubtitleTranslatePolicy.isIndonesianLanguage(track.language)) {
+        host.pendingManualTranslateAfterSwitch = false
+        host.manualOverrideEnabled = true
+    }
     host.activeKey = key
     host.activeLang = track.language
     host.activeIsEmbedded = true
@@ -317,13 +329,36 @@ internal fun PlayerRuntimeController.toggleManualSubtitleTranslation() {
     val host = translateHost()
     val isImage = internalTrack != null && SubtitleTranslatePolicy.isImageSubtitleCodec(internalTrack.codec)
     if (isImage) {
-        SubtitleTranslateStatus.publish(
-            SubtitleTranslateUiSnapshot(
-                subtitleKey = key,
-                enabled = true,
-                state = SubtitleTranslateState.Unavailable("PGS gambar tidak bisa diterjemahkan"),
-            ),
+        val bridgeTarget = com.nuvio.tv.ui.screens.player.subtranslate.PgsTextTranslationBridge.findBridgeTarget(
+            sourceLanguage = internalTrack.language,
+            embeddedTracks = state.subtitleTracks,
+            addonSubtitles = state.addonSubtitles,
+            streamHint = currentSubtitleStreamHint(),
         )
+        when (bridgeTarget) {
+            is com.nuvio.tv.ui.screens.player.subtranslate.PgsBridgeTarget.EmbeddedTextTrack -> {
+                host.pendingManualTranslateAfterSwitch = true
+                showShortInfoToast(com.nuvio.tv.R.string.sub_translate_pgs_bridged_toast)
+                selectSubtitleTrack(bridgeTarget.index)
+            }
+            is com.nuvio.tv.ui.screens.player.subtranslate.PgsBridgeTarget.AddonTextSubtitle -> {
+                host.pendingManualTranslateAfterSwitch = true
+                showShortInfoToast(com.nuvio.tv.R.string.sub_translate_pgs_bridged_toast)
+                selectAddonSubtitle(bridgeTarget.subtitle)
+            }
+            com.nuvio.tv.ui.screens.player.subtranslate.PgsBridgeTarget.None -> {
+                host.pendingManualTranslateAfterSwitch = false
+                SubtitleTranslateStatus.publish(
+                    SubtitleTranslateUiSnapshot(
+                        subtitleKey = key,
+                        enabled = true,
+                        state = SubtitleTranslateState.Unavailable(
+                            context.getString(com.nuvio.tv.R.string.sub_translate_pgs_no_text_available),
+                        ),
+                    ),
+                )
+            }
+        }
         return
     }
 
@@ -377,6 +412,7 @@ internal fun PlayerRuntimeController.notifySubtitleTranslationSeek(positionMs: L
 
 internal fun PlayerRuntimeController.stopSubtitleTranslationSession(clearStatus: Boolean = true) {
     val host = synchronized(translateHosts) { translateHosts[this] } ?: return
+    host.pendingManualTranslateAfterSwitch = false
     host.activeEnabled = false
     host.graceBuffer.reset()
     host.lastEmbeddedRawCues = emptyList()

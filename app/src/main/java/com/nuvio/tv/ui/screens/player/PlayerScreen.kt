@@ -651,6 +651,38 @@ fun PlayerScreen(
             containerFocusRequester.requestFocus()
         }
     }
+    LaunchedEffect(
+        uiState.showControls,
+        uiState.showSubtitleOverlay,
+        uiState.showAudioOverlay,
+        uiState.showSourcesPanel,
+        uiState.showEpisodesPanel,
+        uiState.showChaptersPanel,
+        uiState.showSpeedDialog,
+        uiState.showSubtitleTimingDialog,
+        uiState.showSubtitleStylePanel,
+        uiState.subtitleSyncPanel != null,
+    ) {
+        com.nuvio.tv.ui.screens.player.audiosync.AudioSyncUiThrottle.setOverlayActive(
+            com.nuvio.tv.ui.screens.player.audiosync.isPlayerOverlayBusyForAudioSync(
+                showControls = uiState.showControls,
+                showSubtitleOverlay = uiState.showSubtitleOverlay,
+                showAudioOverlay = uiState.showAudioOverlay,
+                showSourcesPanel = uiState.showSourcesPanel,
+                showEpisodesPanel = uiState.showEpisodesPanel,
+                showChaptersPanel = uiState.showChaptersPanel,
+                showSpeedDialog = uiState.showSpeedDialog,
+                showSubtitleTimingDialog = uiState.showSubtitleTimingDialog,
+                showSubtitleStylePanel = uiState.showSubtitleStylePanel,
+                hasSubtitleSyncPanel = uiState.subtitleSyncPanel != null,
+            ),
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            com.nuvio.tv.ui.screens.player.audiosync.AudioSyncUiThrottle.setOverlayActive(false)
+        }
+    }
     LaunchedEffect(uiState.showSubtitleDelayOverlay) {
         subtitleDelayFocusTarget = SubtitleDelayFocusTarget.SLIDER
     }

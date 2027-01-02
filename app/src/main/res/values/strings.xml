@@ -3762,4 +3762,10 @@
     <string name="audio_av_calibration_hint">Use D-pad Left/Right (±25 ms) until the beep matches the FLASH blink.</string>
     <string name="audio_av_calibration_reset">Reset (0 ms)</string>
     <string name="audio_av_calibration_save">Save</string>
+    <string name="autosync_status_synced_audio">Synced · Audio</string>
+    <string name="autosync_status_synced_embedded">Synced · Embedded</string>
+    <string name="autosync_status_in_progress_audio">Syncing · Audio</string>
+    <string name="autosync_status_in_progress_embedded">Syncing · Embedded</string>
+    <string name="sub_translate_pgs_bridged_toast">Switching from PGS image subtitle to text subtitle for translation…</string>
+    <string name="sub_translate_pgs_no_text_available">Image subtitle (PGS/VobSub) cannot be translated and no text subtitle is available.</string>
 </resources>

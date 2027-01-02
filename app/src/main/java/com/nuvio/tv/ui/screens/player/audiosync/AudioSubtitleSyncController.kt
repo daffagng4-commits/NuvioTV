@@ -555,6 +555,7 @@ internal class AudioSubtitleSyncController(
         }
 
         override fun onSample(format: Format, timeUs: Long, data: ByteArray, offset: Int, size: Int) {
+            AudioSyncUiThrottle.awaitIfPaused { !enabled || released }
             while (!decoder.offer(format, timeUs, data, offset, size)) {
                 if (!decoder.accepts(format)) return
                 Thread.sleep(SPOT_BACKOFF_MS)

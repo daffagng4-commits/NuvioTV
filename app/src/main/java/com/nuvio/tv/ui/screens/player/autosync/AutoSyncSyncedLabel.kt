@@ -176,11 +176,21 @@ internal fun AutoSyncedChip(subtitleUrl: String, selected: Boolean) {
 @Composable
 internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = Modifier) {
     val status by AutoSyncSyncedSubtitle.status.collectAsState()
-    val state = status?.takeIf { subtitleUrl != null && it.url == subtitleUrl }?.state ?: return
+    val matching = status?.takeIf { subtitleUrl != null && it.url == subtitleUrl } ?: return
+    val state = matching.state
+    val via = matching.via
 
     val colors = NuvioTheme.colors
     val (icon, color, label) = when (state) {
-        AutoSyncState.SYNCED -> Triple(Icons.Default.Check, colors.Success, R.string.autosync_status_synced)
+        AutoSyncState.SYNCED -> Triple(
+            Icons.Default.Check,
+            colors.Success,
+            if (via == AutoSyncVia.AUDIO) {
+                R.string.autosync_status_synced_audio
+            } else {
+                R.string.autosync_status_synced_embedded
+            },
+        )
         AutoSyncState.PARTIAL -> Triple(
             Icons.Default.PriorityHigh,
             colors.Warning,
@@ -191,7 +201,15 @@ internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = 
             colors.TextSecondary,
             R.string.autosync_status_not_needed,
         )
-        AutoSyncState.IN_PROGRESS -> Triple(Icons.Default.Sync, colors.Warning, R.string.autosync_status_in_progress)
+        AutoSyncState.IN_PROGRESS -> Triple(
+            Icons.Default.Sync,
+            colors.Warning,
+            if (via == AutoSyncVia.AUDIO) {
+                R.string.autosync_status_in_progress_audio
+            } else {
+                R.string.autosync_status_in_progress_embedded
+            },
+        )
         AutoSyncState.NO_FIT -> Triple(
             Icons.Default.PriorityHigh,
             NuvioPrimitives.violet300,
