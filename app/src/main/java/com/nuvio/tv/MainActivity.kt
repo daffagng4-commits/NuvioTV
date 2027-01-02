@@ -53,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -318,6 +319,9 @@ open class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var profileManager: ProfileManager
+
+    @Inject
+    lateinit var xtreamAccountStore: com.nuvio.tv.core.iptv.XtreamAccountStore
 
     @Inject
     lateinit var authManager: AuthManager
@@ -1185,13 +1189,26 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val rootRoutes = remember(discoverLocation, hideCalendar) {
+                    val iptvConfigured by xtreamAccountStore.isConfigured.collectAsState()
+                    LaunchedEffect(iptvConfigured, currentRoute) {
+                        if (!iptvConfigured && currentRoute == Screen.IptvLive.route) {
+                            navController.navigate(Screen.Home.route) {
+                                popUpTo(navController.graph.startDestinationId) { saveState = false }
+                                launchSingleTop = true
+                            }
+                        }
+                    }
+
+                    val rootRoutes = remember(discoverLocation, hideCalendar, iptvConfigured) {
                         buildSet {
                             add(Screen.Home.route)
                             add(Screen.Search.route)
                             add(Screen.Library.route)
                             if (!hideCalendar) {
                                 add(Screen.Calendar.route)
+                            }
+                            if (iptvConfigured) {
+                                add(Screen.IptvLive.route)
                             }
                             add(Screen.Settings.route)
                             if (discoverLocation == DiscoverLocation.IN_SIDEBAR) {
@@ -1205,6 +1222,7 @@ open class MainActivity : ComponentActivity() {
                     val strNavSearch = stringResource(R.string.nav_search)
                     val strNavLibrary = stringResource(R.string.nav_library)
                     val strNavCalendar = stringResource(R.string.nav_calendar)
+                    val strNavLiveTv = stringResource(R.string.nav_live_tv)
                     val strNavSettings = stringResource(R.string.nav_settings)
                     val drawerItems = remember(
                         strNavHome,
@@ -1212,9 +1230,11 @@ open class MainActivity : ComponentActivity() {
                         strNavSearch,
                         strNavLibrary,
                         strNavCalendar,
+                        strNavLiveTv,
                         strNavSettings,
                         discoverLocation,
-                        hideCalendar
+                        hideCalendar,
+                        iptvConfigured
                     ) {
                         buildList {
                             add(
@@ -1253,6 +1273,15 @@ open class MainActivity : ComponentActivity() {
                                         route = Screen.Calendar.route,
                                         label = strNavCalendar,
                                         icon = Icons.Default.CalendarMonth
+                                    )
+                                )
+                            }
+                            if (iptvConfigured) {
+                                add(
+                                    DrawerItem(
+                                        route = Screen.IptvLive.route,
+                                        label = strNavLiveTv,
+                                        icon = Icons.Default.LiveTv
                                     )
                                 )
                             }

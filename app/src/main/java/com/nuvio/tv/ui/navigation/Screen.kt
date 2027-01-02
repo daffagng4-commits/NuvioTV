@@ -196,6 +196,8 @@ sealed class Screen(val route: String) {
         }
     }
 
+    data object IptvLive : Screen("iptv_live")
+
     data object Collections : Screen("collections")
 
     data object CollectionEditor : Screen("collection_editor?collectionId={collectionId}") {

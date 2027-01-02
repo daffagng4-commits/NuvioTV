@@ -3578,5 +3578,28 @@
     <string name="search_filter_all">Semua</string>
     <string name="search_filter_movies">Film</string>
     <string name="search_filter_series">Series</string>
+    <string name="nav_live_tv">Live TV</string>
+    <string name="iptv_lite_title">IPTV Lite (Xtream Codes)</string>
+    <string name="iptv_lite_row_subtitle">Hubungkan siaran Live TV via QR HP (lazy-load, maks 3 kategori di cache)</string>
+    <string name="iptv_lite_dialog_subtitle">Pindai QR dengan HP di Wi-Fi yang sama untuk memasukkan Server URL, Username, dan Password secara aman.</string>
+    <string name="iptv_lite_connected_host">Terhubung: %1$s</string>
+    <string name="iptv_lite_connected_with_info">Terhubung: %1$s (%2$s)</string>
+    <string name="iptv_lite_not_configured">Belum diset</string>
+    <string name="iptv_lite_qr_cd">Kode QR Setup IPTV Lite</string>
+    <string name="iptv_lite_btn_disconnect">Putuskan</string>
+    <string name="iptv_lite_btn_close">Tutup</string>
+    <string name="iptv_live_favorites_category">Favorit (%1$d)</string>
+    <string name="iptv_live_refresh">Muat Ulang</string>
+    <string name="iptv_live_account_qr">Akun QR</string>
+    <string name="iptv_live_loading_categories">Memuat kategori…</string>
+    <string name="iptv_live_loading_channels">Memuat channel…</string>
+    <string name="iptv_live_empty_channels">Tidak ada channel ditemukan.</string>
+    <string name="iptv_live_search_placeholder">Cari channel di kategori ini…</string>
+    <string name="iptv_live_search_clear">Hapus pencarian</string>
+    <string name="iptv_live_toggle_favorite">Tambah/hapus favorit</string>
+    <string name="player_iptv_reconnecting">Menyambung ulang siaran langsung (%1$d/%2$d)…</string>
+    <string name="player_iptv_switching_channel">Beralih ke %1$s…</string>
+    <string name="player_iptv_prev_channel">Channel sebelumnya</string>
+    <string name="player_iptv_next_channel">Channel berikutnya</string>
 
 </resources>

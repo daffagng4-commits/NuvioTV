@@ -77,6 +77,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.rounded.Groups
@@ -1062,11 +1063,19 @@ fun PlayerScreen(
                         KeyEvent.KEYCODE_CHANNEL_UP,
                         KeyEvent.KEYCODE_MEDIA_PREVIOUS,
                         KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                            if (uiState.chapters.isEmpty()) {
+                            val code = keyEvent.nativeKeyEvent.keyCode
+                            val isChannelKey = code == KeyEvent.KEYCODE_CHANNEL_UP ||
+                                code == KeyEvent.KEYCODE_CHANNEL_DOWN
+                            if (isChannelKey && uiState.hasIptvChannelZapping) {
+                                viewModel.onEvent(
+                                    PlayerEvent.OnZapIptvChannel(forward = code == KeyEvent.KEYCODE_CHANNEL_UP)
+                                )
+                                true
+                            } else if (uiState.chapters.isEmpty()) {
                                 false
                             } else {
-                                val forward = keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT ||
-                                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_CHANNEL_UP
+                                val forward = code == KeyEvent.KEYCODE_MEDIA_NEXT ||
+                                    code == KeyEvent.KEYCODE_CHANNEL_UP
                                 viewModel.onEvent(PlayerEvent.OnSkipChapter(forward))
                                 true
                             }
@@ -1671,6 +1680,7 @@ fun PlayerScreen(
                 },
                 onPlayPause = { viewModel.onEvent(PlayerEvent.OnPlayPause) },
                 onPlayNextEpisode = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
+                onZapIptvChannel = { forward -> viewModel.onEvent(PlayerEvent.OnZapIptvChannel(forward)) },
                 onSeekForward = { viewModel.onEvent(PlayerEvent.OnSeekForward) },
                 onSeekBackward = { viewModel.onEvent(PlayerEvent.OnSeekBackward) },
                 onSeekTo = { viewModel.onEvent(PlayerEvent.OnSeekTo(it)) },
@@ -3036,6 +3046,7 @@ private fun PlayerControlsOverlay(
     progressBarUpFocusRequester: FocusRequester? = null,
     onPlayPause: () -> Unit,
     onPlayNextEpisode: () -> Unit,
+    onZapIptvChannel: (Boolean) -> Unit = {},
     onSeekForward: () -> Unit,
     onSeekBackward: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -3283,6 +3294,25 @@ private fun PlayerControlsOverlay(
                         onFocused = onResetHideTimer
                     )
 
+                    if (isLivePlayback && uiState.hasIptvChannelZapping) {
+                        ControlButton(
+                            icon = Icons.Default.SkipPrevious,
+                            contentDescription = stringResource(R.string.player_iptv_prev_channel),
+                            onClick = { onZapIptvChannel(false) },
+                            upFocusRequester = progressUpTarget,
+                            onDownKey = onHideControls,
+                            onFocused = onResetHideTimer
+                        )
+                        ControlButton(
+                            icon = Icons.Default.SkipNext,
+                            contentDescription = stringResource(R.string.player_iptv_next_channel),
+                            onClick = { onZapIptvChannel(true) },
+                            upFocusRequester = progressUpTarget,
+                            onDownKey = onHideControls,
+                            onFocused = onResetHideTimer
+                        )
+                    }
+
                     if (showNextEpisodeButton) {
                         ControlButton(
                             icon = Icons.Default.SkipNext,
@@ -3330,15 +3360,17 @@ private fun PlayerControlsOverlay(
                         )
                     }
 
-                    ControlButton(
-                        icon = Icons.Default.SwapHoriz,
-                        iconPainter = customSourcePainter,
-                        contentDescription = stringResource(R.string.cd_sources),
-                        onClick = onShowSourcesPanel,
-                        upFocusRequester = progressUpTarget,
-                        onDownKey = onHideControls,
-                        onFocused = onResetHideTimer
-                    )
+                    if (!uiState.isIptvLiveSession) {
+                        ControlButton(
+                            icon = Icons.Default.SwapHoriz,
+                            iconPainter = customSourcePainter,
+                            contentDescription = stringResource(R.string.cd_sources),
+                            onClick = onShowSourcesPanel,
+                            upFocusRequester = progressUpTarget,
+                            onDownKey = onHideControls,
+                            onFocused = onResetHideTimer
+                        )
+                    }
 
                     // In the main row: a disc's extras are easy to miss behind the more-actions button.
                     if (uiState.discTitles.size > 1 && uiState.internalPlayerEngine != InternalPlayerEngine.MVP_PLAYER) {

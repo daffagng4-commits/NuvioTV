@@ -1563,6 +1563,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     override fun onRenderedFirstFrame() {
                         val isFirstFrame = !hasRenderedFirstFrame  // capture BEFORE flipping
                         hasRenderedFirstFrame = true
+                        iptvReconnectAttempts = 0
                         if (isFirstFrame) recordPlayedRelease()
                         tunneledFirstFrameAssumed = false
                         mediaSourceFactory.unlockStartupPrefetch()
@@ -1609,7 +1610,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                             (_exoPlayer !== this@apply || streamFallbackJob?.isActive == true)) return
                         if (isReleasingPlayer && error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) return
                         cancelFirstFrameWatchdog()
-                        val detailedError = error.toDisplayMessage(context)
+                        val detailedError = com.nuvio.tv.core.iptv.XtreamUrlBuilder.redactForLog(error.toDisplayMessage(context))
+                        if (tryIptvLiveAutoReconnect(detailedError)) return
                         val audioDrmFailure = error.isAudioDrmFailure() &&
                             !isAudioDisabledForCurrentPlayback
                         if (returnToFeatureAfterExtraFailure(detailedError)) return
@@ -1828,7 +1830,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             errorCodeName = error.errorCodeName,
                             exceptionClass = error.javaClass.name,
                             causeClass = error.cause?.javaClass?.name,
-                            causeMessage = error.cause?.message,
+                            causeMessage = error.cause?.message?.let(com.nuvio.tv.core.iptv.XtreamUrlBuilder::redactForLog),
                             httpStatus = error.findInvalidResponseCodeException()?.responseCode
                         )
                         scope.launch {
@@ -1840,12 +1842,14 @@ internal fun PlayerRuntimeController.initializePlayer(
                         // Fatal error: stop any next-episode auto-play that may have been
                         // armed by a short placeholder ENDED or residual post-play state.
                         cancelNextEpisodeAutoPlayOnFatalError()
-                        com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
-                            url = currentStreamUrl,
-                            infoHash = currentInfoHash,
-                            fileIdx = currentFileIdx,
-                            reason = "fatal_error",
-                        )
+                        if (!isIptvLivePlayback()) {
+                            com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+                                url = currentStreamUrl,
+                                infoHash = currentInfoHash,
+                                fileIdx = currentFileIdx,
+                                reason = "fatal_error",
+                            )
+                        }
                         val sourceAvailability = computeErrorOverlaySourceAvailability()
                         val canSwitchToMpvOnFatal = !clearKeysNeedExoPlayer &&
                             currentInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER &&

@@ -258,13 +258,16 @@ internal fun PlayerRuntimeController.handleMpvPlaybackError(
             },
             statusExplanation = statusExplanation
         )
-        val detailedError = when {
-            detailedErrorOverride == null -> technical
-            technical.isBlank() ||
-                technical.equals(fallback, ignoreCase = true) ||
-                detailedErrorOverride.contains(technical) -> detailedErrorOverride
-            else -> "$detailedErrorOverride\n\n$technical"
-        }
+        val detailedError = com.nuvio.tv.core.iptv.XtreamUrlBuilder.redactForLog(
+            when {
+                detailedErrorOverride == null -> technical
+                technical.isBlank() ||
+                    technical.equals(fallback, ignoreCase = true) ||
+                    detailedErrorOverride.contains(technical) -> detailedErrorOverride
+                else -> "$detailedErrorOverride\n\n$technical"
+            }
+        )
+        if (tryIptvLiveAutoReconnect(detailedError)) return
         Log.e(
             PlayerRuntimeController.TAG,
             "MPV_PLAYBACK_ERROR: source=$source code=$mpvErrorCode detail=$detailedError"
@@ -304,12 +307,14 @@ internal fun PlayerRuntimeController.handleMpvPlaybackError(
 
         finishLoadingDiagnostics("mpv_error")
         cancelNextEpisodeAutoPlayOnFatalError()
-        com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
-            url = currentStreamUrl,
-            infoHash = currentInfoHash,
-            fileIdx = currentFileIdx,
-            reason = "mpv_playback_error",
-        )
+        if (!isIptvLivePlayback()) {
+            com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+                url = currentStreamUrl,
+                infoHash = currentInfoHash,
+                fileIdx = currentFileIdx,
+                reason = "mpv_playback_error",
+            )
+        }
         val sourceAvailability = computeErrorOverlaySourceAvailability()
         _uiState.update {
             it.copy(

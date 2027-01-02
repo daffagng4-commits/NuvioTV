@@ -664,6 +664,7 @@ private fun PlayerRuntimeController.loadCloudLibraryResumeProgress(): WatchProgr
 }
 
 internal fun PlayerRuntimeController.fetchSkipIntervals(id: String?, season: Int?, episode: Int?) {
+    if (_playbackTimeline.value.isLive || LivePlaybackUiPolicy.isLiveContentType(contentType)) return
     if (!skipIntroEnabled) return
     if (id.isNullOrBlank()) return
 

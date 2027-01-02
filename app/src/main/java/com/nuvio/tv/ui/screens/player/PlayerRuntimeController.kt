@@ -356,7 +356,10 @@ class PlayerRuntimeController(
             currentSeason = currentSeason,
             currentEpisode = currentEpisode,
             currentVideoId = currentVideoId,
-            currentEpisodeTitle = currentEpisodeTitle
+            currentEpisodeTitle = currentEpisodeTitle,
+            isLive = LivePlaybackUiPolicy.isLiveContentType(contentType),
+            isIptvLiveSession = LivePlaybackUiPolicy.isLiveContentType(contentType) && IptvLiveSessionHolder.isActive(),
+            hasIptvChannelZapping = LivePlaybackUiPolicy.isLiveContentType(contentType) && IptvLiveSessionHolder.canZap()
         )
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -645,6 +648,8 @@ class PlayerRuntimeController(
     internal var autoFailoverSwitchJob: Job? = null
     internal var midPlaybackStallWatchdogJob: Job? = null
     internal val midPlaybackStallTracker = MidPlaybackStallTracker()
+    internal var iptvReconnectAttempts: Int = 0
+    internal var iptvReconnectJob: Job? = null
     internal var isAutoFailoverSwitchInProgress: Boolean = false
     internal var streamAutoPlayFallbackMaxSources: Int = PlayerSettings.DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
     internal var streamAutoPlayFallbackStartupTimeoutSeconds: Int =
@@ -944,6 +949,8 @@ class PlayerRuntimeController(
     }
 
     fun onCleared() {
+        resetIptvReconnectState()
+        IptvLiveSessionHolder.clear()
         stopMidPlaybackStallWatchdog()
         releaseSubtitleTranslation()
         StartupAddonSubtitleFailoverTracker.clear(this)

@@ -122,6 +122,7 @@ internal fun PlayerRuntimeController.onSidecarCuesReadyForTranslation(
     sourceLang: String?,
     timedCues: List<CuesWithTiming>,
 ) {
+    if (_playbackTimeline.value.isLive || LivePlaybackUiPolicy.isLiveContentType(contentType)) return
     SubtitleTranslateSettings.ensureLoaded(context)
     val host = translateHost()
     if (host.activeKey != subtitleKey) {
@@ -214,6 +215,7 @@ internal fun PlayerRuntimeController.subtitleTranslationRevision(): Long {
 }
 
 internal fun PlayerRuntimeController.onEmbeddedTrackSelectedForTranslation(track: TrackInfo?) {
+    if (_playbackTimeline.value.isLive || LivePlaybackUiPolicy.isLiveContentType(contentType)) return
     SubtitleTranslateSettings.ensureLoaded(context)
     val host = translateHost()
     host.graceBuffer.reset()

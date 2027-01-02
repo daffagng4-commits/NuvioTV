@@ -88,6 +88,8 @@ fun AboutSettingsContent(
     val scope = rememberCoroutineScope()
     val localBackupViewModel: LocalBackupViewModel = hiltViewModel()
     val localBackupUiState by localBackupViewModel.uiState.collectAsState()
+    val xtreamConfigViewModel: XtreamConfigViewModel = hiltViewModel()
+    val xtreamUiState by xtreamConfigViewModel.uiState.collectAsState()
     var cacheSizeLabel by remember { mutableStateOf("...") }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var isClearingCache by remember { mutableStateOf(false) }
@@ -176,6 +178,18 @@ fun AboutSettingsContent(
                             )
 
                             SettingsActionRow(
+                                title = stringResource(R.string.iptv_lite_title),
+                                subtitle = stringResource(R.string.iptv_lite_row_subtitle),
+                                value = if (xtreamUiState.isConfigured && !xtreamUiState.connectedHost.isNullOrBlank()) {
+                                    xtreamUiState.connectedHost.orEmpty()
+                                } else {
+                                    stringResource(R.string.iptv_lite_not_configured)
+                                },
+                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                onClick = { xtreamConfigViewModel.openDialog() }
+                            )
+
+                            SettingsActionRow(
                                 title = stringResource(R.string.cache_cleaner_title),
                                 subtitle = stringResource(R.string.cache_cleaner_row_subtitle),
                                 value = stringResource(R.string.cache_cleaner_value, cacheSizeLabel),
@@ -233,6 +247,15 @@ fun AboutSettingsContent(
             onConfirmRestore = { localBackupViewModel.confirmPendingRestore() },
             onRejectRestore = { localBackupViewModel.rejectPendingRestore() },
             onDismiss = { localBackupViewModel.closeDialog() }
+        )
+    }
+
+    if (xtreamUiState.isDialogOpen) {
+        XtreamConfigDialog(
+            uiState = xtreamUiState,
+            onSelectFormat = { xtreamConfigViewModel.setPreferredFormat(it) },
+            onDisconnect = { xtreamConfigViewModel.disconnectAccount() },
+            onDismiss = { xtreamConfigViewModel.closeDialog() }
         )
     }
 

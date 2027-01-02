@@ -2711,7 +2711,7 @@ internal fun PlayerRuntimeController.tryShortPlaceholderAutoFailover(
         durationMs = durationMs,
         contentType = contentType,
         expectedRuntimeMinutes = metaRuntimeMinutes,
-        isLive = _playbackTimeline.value.isLive,
+        isLive = _playbackTimeline.value.isLive || LivePlaybackUiPolicy.isLiveContentType(contentType),
         alreadyTriggeredForUrl = urlKey != null && urlKey in shortPlaceholderTriggeredUrls,
     )
     if (!shouldFailover) return false
@@ -2797,6 +2797,7 @@ internal fun PlayerRuntimeController.switchSourceFromMidPlaybackStall() {
 }
 
 internal fun PlayerRuntimeController.startMidPlaybackStallWatchdog() {
+    if (_playbackTimeline.value.isLive || LivePlaybackUiPolicy.isLiveContentType(contentType)) return
     if (midPlaybackStallWatchdogJob?.isActive == true) return
     midPlaybackStallWatchdogJob = scope.launch {
         while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true && !isReleasingPlayer) {
@@ -2817,7 +2818,7 @@ internal fun PlayerRuntimeController.startMidPlaybackStallWatchdog() {
                 state.showSubtitleStylePanel
             val action = midPlaybackStallTracker.evaluate(
                 hasRenderedFirstFrame = hasRenderedFirstFrame,
-                isLive = _playbackTimeline.value.isLive,
+                isLive = _playbackTimeline.value.isLive || LivePlaybackUiPolicy.isLiveContentType(contentType),
                 playWhenReady = playWhenReady && !userPausedManually,
                 isBuffering = isBuffering,
                 isSeeking = isScrubbingModeActive,

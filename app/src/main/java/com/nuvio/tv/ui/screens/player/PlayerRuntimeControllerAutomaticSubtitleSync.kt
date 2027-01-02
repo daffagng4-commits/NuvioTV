@@ -119,6 +119,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
     candidateScope: AutoSyncCandidateScope = AutoSyncCandidateScope.STARTUP_SEARCH,
     bypassStartupClaim: Boolean = false,
 ) {
+    if (_playbackTimeline.value.isLive || LivePlaybackUiPolicy.isLiveContentType(contentType)) return
     AutoSyncPreferences.ensureLoaded(context)
     if (!AutoSyncPreferences.isEnabled(context)) return
     if (selectedSubtitle.lang.isBlank()) return

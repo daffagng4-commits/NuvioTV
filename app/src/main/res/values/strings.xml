@@ -3785,4 +3785,27 @@
     <string name="search_filter_all">All</string>
     <string name="search_filter_movies">Movies</string>
     <string name="search_filter_series">Series</string>
+    <string name="nav_live_tv">Live TV</string>
+    <string name="iptv_lite_title">IPTV Lite (Xtream Codes)</string>
+    <string name="iptv_lite_row_subtitle">Connect Live TV via phone QR code (lazy-load, max 3 cached categories)</string>
+    <string name="iptv_lite_dialog_subtitle">Scan the QR code with your phone on the same Wi-Fi to enter Server URL, Username, and Password securely.</string>
+    <string name="iptv_lite_connected_host">Connected: %1$s</string>
+    <string name="iptv_lite_connected_with_info">Connected: %1$s (%2$s)</string>
+    <string name="iptv_lite_not_configured">Not configured</string>
+    <string name="iptv_lite_qr_cd">IPTV Lite QR Setup Code</string>
+    <string name="iptv_lite_btn_disconnect">Disconnect</string>
+    <string name="iptv_lite_btn_close">Close</string>
+    <string name="iptv_live_favorites_category">Favorites (%1$d)</string>
+    <string name="iptv_live_refresh">Refresh</string>
+    <string name="iptv_live_account_qr">Account QR</string>
+    <string name="iptv_live_loading_categories">Loading categories…</string>
+    <string name="iptv_live_loading_channels">Loading channels…</string>
+    <string name="iptv_live_empty_channels">No channels found.</string>
+    <string name="iptv_live_search_placeholder">Filter channels in this category…</string>
+    <string name="iptv_live_search_clear">Clear filter</string>
+    <string name="iptv_live_toggle_favorite">Toggle favorite</string>
+    <string name="player_iptv_reconnecting">Reconnecting live channel (%1$d/%2$d)…</string>
+    <string name="player_iptv_switching_channel">Switching to %1$s…</string>
+    <string name="player_iptv_prev_channel">Previous channel</string>
+    <string name="player_iptv_next_channel">Next channel</string>
 </resources>

@@ -219,19 +219,21 @@ internal fun PlaybackException.toDisplayMessage(context: android.content.Context
     }
 
     val meaningfulMessage = findMostRelevantCauseMessage() ?: cause?.message ?: message
-    return if (meaningfulMessage != null) {
+    val rawMessage = if (meaningfulMessage != null) {
         "$meaningfulMessage [$errorCodeName]"
     } else {
         errorCodeName
     }
+    return com.nuvio.tv.core.iptv.XtreamUrlBuilder.redactForLog(rawMessage)
 }
 
 internal fun Throwable.toDisplayMessage(context: android.content.Context, fallback: String? = null): String {
     val meaningfulMessage = findMostRelevantCauseMessage()
-    return meaningfulMessage
+    val rawMessage = meaningfulMessage
         ?: message?.takeIf { it.isNotBlank() }
         ?: fallback
         ?: context.getString(com.nuvio.tv.R.string.player_error_playback_fallback)
+    return com.nuvio.tv.core.iptv.XtreamUrlBuilder.redactForLog(rawMessage)
 }
 
 private fun Throwable.findMostRelevantCauseMessage(): String? {

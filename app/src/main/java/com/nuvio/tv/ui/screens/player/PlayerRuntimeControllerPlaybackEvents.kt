@@ -719,7 +719,7 @@ internal fun PlayerRuntimeController.submitPlaybackIssueReport() {
         episode = currentEpisode,
         episodeTitle = currentEpisodeTitle,
         releaseYear = year,
-        streamUrl = currentStreamUrl,
+        streamUrl = com.nuvio.tv.core.iptv.XtreamUrlBuilder.redactForLog(currentStreamUrl),
         streamMimeType = currentStreamMimeType,
         streamName = state.currentStreamName,
         addonName = currentAddonName,
@@ -1012,6 +1012,7 @@ internal fun PlayerRuntimeController.saveWatchProgressInternal(
     syncRemote: Boolean = true,
     naturalEnd: Boolean = false
 ) {
+    if (_playbackTimeline.value.isLive || LivePlaybackUiPolicy.isLiveContentType(contentType)) return
     // Another title of the disc, an extra, is not the item's progress.
     if (isPlayingDiscExtra()) return
     if (contentType.equals("cloud", ignoreCase = true)) {
@@ -1842,6 +1843,7 @@ fun PlayerRuntimeController.onEvent(
             } ?: return
             seekToChapter(target)
         }
+        is PlayerEvent.OnZapIptvChannel -> zapIptvChannel(event.forward)
         PlayerEvent.OnShowChaptersPanel -> showChaptersPanel()
         PlayerEvent.OnDismissChaptersPanel -> dismissChaptersPanel()
         is PlayerEvent.OnSelectChapter -> {
