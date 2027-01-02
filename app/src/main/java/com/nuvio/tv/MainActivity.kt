@@ -1691,8 +1691,15 @@ private fun LegacySidebarScaffold(
         onExitApp()
     }
 
-    LaunchedEffect(drawerState.currentValue, pendingContentFocusTransfer) {
+    val deferFocusToIptvReturn = currentRoute == Screen.IptvLive.route &&
+        com.nuvio.tv.ui.screens.player.IptvLiveSessionHolder.hasPendingReturnFocus()
+
+    LaunchedEffect(drawerState.currentValue, pendingContentFocusTransfer, deferFocusToIptvReturn) {
         if (!pendingContentFocusTransfer || drawerState.currentValue != DrawerValue.Closed) {
+            return@LaunchedEffect
+        }
+        if (deferFocusToIptvReturn) {
+            pendingContentFocusTransfer = false
             return@LaunchedEffect
         }
         repeat(2) { withFrameNanos { } }
@@ -1721,7 +1728,7 @@ private fun LegacySidebarScaffold(
         drawerItems = drawerItems,
         selectedDrawerRoute = selectedDrawerRoute,
         drawerItemFocusRequesters = drawerItemFocusRequesters,
-        sidebarOwnsFocus = showSidebar && drawerState.currentValue == DrawerValue.Open,
+        sidebarOwnsFocus = showSidebar && drawerState.currentValue == DrawerValue.Open && !deferFocusToIptvReturn,
         sidebarHasFocus = drawerHasFocus
     )
 
@@ -2248,8 +2255,15 @@ private fun ModernSidebarScaffold(
     val sidebarDeflateOffsetX = NuvioTheme.spacing.none
     val sidebarDeflateOffsetY = NuvioTheme.spacing.none
 
-    LaunchedEffect(isSidebarExpanded, sidebarCollapsePending, pendingContentFocusTransfer, showSidebar) {
+    val deferFocusToIptvReturn = currentRoute == Screen.IptvLive.route &&
+        com.nuvio.tv.ui.screens.player.IptvLiveSessionHolder.hasPendingReturnFocus()
+
+    LaunchedEffect(isSidebarExpanded, sidebarCollapsePending, pendingContentFocusTransfer, showSidebar, deferFocusToIptvReturn) {
         if (!showSidebar || !pendingContentFocusTransfer || isSidebarExpanded || sidebarCollapsePending) {
+            return@LaunchedEffect
+        }
+        if (deferFocusToIptvReturn) {
+            pendingContentFocusTransfer = false
             return@LaunchedEffect
         }
         repeat(2) { withFrameNanos { } }
@@ -2278,7 +2292,7 @@ private fun ModernSidebarScaffold(
         drawerItems = drawerItems,
         selectedDrawerRoute = selectedDrawerRoute,
         drawerItemFocusRequesters = drawerItemFocusRequesters,
-        sidebarOwnsFocus = showSidebar && isSidebarExpanded && !sidebarCollapsePending,
+        sidebarOwnsFocus = showSidebar && isSidebarExpanded && !sidebarCollapsePending && !deferFocusToIptvReturn,
         sidebarHasFocus = sidebarHasFocus
     )
 

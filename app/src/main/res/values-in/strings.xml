@@ -3603,5 +3603,13 @@
     <string name="player_iptv_next_channel">Channel berikutnya</string>
     <string name="player_dropped_frames_switch_source">Video patah — Ganti Sumber Secara Otomatis</string>
     <string name="player_dropped_frames_switch_mpv">Beralih ke MPV</string>
+    <string name="iptv_live_recent_category">Baru Ditonton (%1$d)</string>
+    <string name="iptv_live_manage_hidden_categories">Tersembunyi (%1$d)</string>
+    <string name="iptv_live_done_hidden_categories">Selesai Kelola Kategori</string>
+    <string name="iptv_live_resume_channel">Lanjutkan: %1$s</string>
+    <string name="player_iptv_quick_recall">Channel sebelumnya</string>
+    <string name="player_iptv_channel_list">Daftar Channel</string>
+    <string name="player_iptv_recall_chip">↩ %1$s</string>
+    <string name="player_iptv_drawer_empty">Tidak ada channel di grup ini.</string>
 
 </resources>

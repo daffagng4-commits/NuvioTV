@@ -3810,4 +3810,12 @@
     <string name="player_iptv_next_channel">Next channel</string>
     <string name="player_dropped_frames_switch_source">Video stuttering — Switch Source Automatically</string>
     <string name="player_dropped_frames_switch_mpv">Switch to MPV</string>
+    <string name="iptv_live_recent_category">Recent (%1$d)</string>
+    <string name="iptv_live_manage_hidden_categories">Hidden (%1$d)</string>
+    <string name="iptv_live_done_hidden_categories">Done Managing Hidden</string>
+    <string name="iptv_live_resume_channel">Resume: %1$s</string>
+    <string name="player_iptv_quick_recall">Last channel</string>
+    <string name="player_iptv_channel_list">Channels</string>
+    <string name="player_iptv_recall_chip">↩ %1$s</string>
+    <string name="player_iptv_drawer_empty">No channels in this group.</string>
 </resources>

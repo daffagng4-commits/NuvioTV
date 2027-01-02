@@ -1400,9 +1400,14 @@ private fun PlaybackNavHost(
         rootComposable(Screen.IptvLive.route) {
             com.nuvio.tv.ui.screens.iptv.IptvLiveScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
-                onPlayChannel = { channels, index, playbackUrl ->
+                onPlayChannel = { channels, index, playbackUrl, categoryId, categoryName ->
                     val channel = channels.getOrNull(index) ?: return@IptvLiveScreen
-                    com.nuvio.tv.ui.screens.player.IptvLiveSessionHolder.startSession(channels, index)
+                    com.nuvio.tv.ui.screens.player.IptvLiveSessionHolder.startSession(
+                        channels = channels,
+                        startIndex = index,
+                        categoryId = categoryId,
+                        categoryName = categoryName,
+                    )
                     navController.navigate(
                         Screen.Player.createRoute(
                             streamUrl = playbackUrl,
