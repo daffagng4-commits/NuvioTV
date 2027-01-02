@@ -46,6 +46,7 @@ class LocalBackupSerializerTest {
             scheduledNightModeStartHour = 22,
             scheduledNightModeEndHour = 6,
             confirmBackToExitEnabled = true,
+            oledPauseDimmerEnabled = true,
         ),
         layoutAndTheme = LayoutThemeBackupSection(
             homeLayout = "MODERN",
@@ -62,6 +63,17 @@ class LocalBackupSerializerTest {
             hardwareBitmapsEnabled = false,
             memoryOnlyVerticalScroll = true,
             modernSidebarBlurEnabled = false,
+        ),
+        iptvPreferences = IptvPreferencesBackupSection(
+            favorites = listOf(
+                IptvFavoriteBackupItem(
+                    streamId = 101,
+                    name = "News One HD",
+                    categoryId = "cat-1",
+                    streamIcon = "https://img.example.com/news.png",
+                ),
+            ),
+            hiddenCategoryIds = listOf("cat-99"),
         ),
     )
 
@@ -102,6 +114,12 @@ class LocalBackupSerializerTest {
         assertEquals(22, valid.payload.player?.scheduledNightModeStartHour)
         assertEquals(6, valid.payload.player?.scheduledNightModeEndHour)
         assertEquals(true, valid.payload.player?.confirmBackToExitEnabled)
+        assertEquals(true, valid.payload.player?.oledPauseDimmerEnabled)
+        assertTrue(valid.summary.hasIptvPreferencesSection)
+        assertEquals(1, valid.summary.iptvFavoriteCount)
+        assertEquals(1, valid.summary.iptvHiddenCategoryCount)
+        assertEquals("News One HD", valid.payload.iptvPreferences?.favorites?.firstOrNull()?.name)
+        assertEquals(listOf("cat-99"), valid.payload.iptvPreferences?.hiddenCategoryIds)
         assertEquals(true, valid.payload.layoutAndTheme?.rgb565Enabled)
         assertEquals(false, valid.payload.layoutAndTheme?.hardwareBitmapsEnabled)
         assertEquals(true, valid.payload.layoutAndTheme?.memoryOnlyVerticalScroll)
@@ -217,5 +235,29 @@ class LocalBackupSerializerTest {
 
         val customTheme = """{"schemaVersion":1,"layoutAndTheme":{"appTheme":"CUSTOM"}}"""
         assertTrue(LocalBackupSerializer.parseAndValidate(customTheme) is LocalBackupValidationResult.Invalid)
+    }
+
+    @Test
+    fun iptvPreferencesStripCredentialLikeIconsAndStaySecretFree() {
+        val raw = """
+            {
+              "schemaVersion": 1,
+              "iptvPreferences": {
+                "favorites": [
+                  {
+                    "streamId": 77,
+                    "name": "Sports HD",
+                    "categoryId": "sports",
+                    "streamIcon": "http://bad.example/live/user/pass/77.png"
+                  }
+                ],
+                "hiddenCategoryIds": ["adult", "adult", "  "]
+              }
+            }
+        """.trimIndent()
+        val parsed = LocalBackupSerializer.parseAndValidate(raw) as LocalBackupValidationResult.Valid
+        assertEquals(1, parsed.summary.iptvFavoriteCount)
+        assertNull(parsed.payload.iptvPreferences?.favorites?.first()?.streamIcon)
+        assertEquals(listOf("adult"), parsed.payload.iptvPreferences?.hiddenCategoryIds)
     }
 }

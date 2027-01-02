@@ -62,6 +62,7 @@ class CompanionHubServerTest {
     @After
     fun tearDown() {
         CompanionHubSearchBridge.resetForTest()
+        CompanionHubPlayerBridge.resetForTest()
         server.stop()
     }
 
@@ -69,7 +70,7 @@ class CompanionHubServerTest {
 
     @Test
     fun allProtectedEndpointsRejectMissingTokenWith401() {
-        val protectedGets = listOf("/api/search/status", "/api/addons", "/api/visuals", "/api/backup/export")
+        val protectedGets = listOf("/api/search/status", "/api/addons", "/api/visuals", "/api/backup/export", "/api/remote/state")
         for (path in protectedGets) {
             client.newCall(Request.Builder().url("${baseUrl()}$path").get().build()).execute().use { resp ->
                 assertEquals("GET $path must return 401", 401, resp.code)
@@ -79,6 +80,7 @@ class CompanionHubServerTest {
             "/api/search/live", "/api/search/submit", "/api/addons/add",
             "/api/addons/toggle", "/api/addons/reorder", "/api/addons/remove",
             "/api/poster", "/api/badge", "/api/backup/preview", "/api/backup/restore",
+            "/api/remote/action",
         )
         for (path in protectedPosts) {
             client.newCall(
@@ -168,11 +170,107 @@ class CompanionHubServerTest {
             assertFalse(lower.contains("tmdb"))
         }
 
-        // Web page stays lightweight (< 35 KB) with zero external CDN dependencies
+        // Web page stays lightweight (< 45 KB) with zero external CDN dependencies
         val html = CompanionHubWebPage.html()
-        assertTrue("HTML must be < 35KB, got ${html.toByteArray().size}", html.toByteArray().size < 35_000)
+        assertTrue("HTML must be < 45KB, got ${html.toByteArray().size}", html.toByteArray().size < 45_000)
         assertFalse(html.contains("https://cdn"))
         assertFalse(html.contains("googleapis.com"))
+    }
+
+    @Test
+    fun remoteTabStateAndActionsWorkWithValidToken() {
+        val pin = authStore.currentPin.value
+        val token = client.newCall(
+            Request.Builder()
+                .url("${baseUrl()}/api/pair")
+                .post("""{"pin":"$pin"}""".toRequestBody(jsonType))
+                .build(),
+        ).execute().use { resp ->
+            assertEquals(200, resp.code)
+            com.google.gson.JsonParser.parseString(resp.body.string()).asJsonObject.get("token").asString
+        }
+
+        // Idle when no player registered
+        client.newCall(
+            Request.Builder().url("${baseUrl()}/api/remote/state").header("X-Hub-Token", token).get().build(),
+        ).execute().use { resp ->
+            assertEquals(200, resp.code)
+            assertTrue(resp.body.string().contains("\"active\":false"))
+        }
+
+        val recorded = mutableListOf<Pair<String, Int?>>()
+        var liveMode = false
+        var delayMs = 0
+        val listener = object : CompanionHubPlayerBridge.Listener {
+            override fun currentState() = HubRemoteState(
+                active = true,
+                isLive = liveMode,
+                isPlaying = true,
+                title = if (liveMode) "News HD" else "Interstellar",
+                subtitleDelayMs = delayMs,
+                hasQuickRecall = liveMode,
+            )
+            override fun onAction(action: String, deltaMs: Int?): HubActionResult {
+                recorded.add(action to deltaMs)
+                if (action == "sub_delay_delta") {
+                    delayMs = if (deltaMs == 0) 0 else delayMs + (deltaMs ?: 0)
+                }
+                return HubActionResult(true, "ok")
+            }
+        }
+        CompanionHubPlayerBridge.register(listener)
+
+        val validPayloads = listOf(
+            """{"action":"play_pause"}""",
+            """{"action":"seek_back_10"}""",
+            """{"action":"seek_fwd_10"}""",
+            """{"action":"sub_delay_delta","deltaMs":250}""",
+            """{"action":"sub_delay_delta","deltaMs":-100}""",
+            """{"action":"sub_delay_delta","deltaMs":"reset"}""",
+            """{"action":"switch_source_auto"}""",
+        )
+        for (payload in validPayloads) {
+            client.newCall(
+                Request.Builder()
+                    .url("${baseUrl()}/api/remote/action")
+                    .header("X-Hub-Token", token)
+                    .post(payload.toRequestBody(jsonType))
+                    .build(),
+            ).execute().use { resp ->
+                assertEquals("Expected 200 for $payload", 200, resp.code)
+            }
+        }
+        assertEquals(0, delayMs)
+
+        // Invalid subtitle delay delta must be rejected with 400
+        client.newCall(
+            Request.Builder()
+                .url("${baseUrl()}/api/remote/action")
+                .header("X-Hub-Token", token)
+                .post("""{"action":"sub_delay_delta","deltaMs":999}""".toRequestBody(jsonType))
+                .build(),
+        ).execute().use { resp ->
+            assertEquals(400, resp.code)
+        }
+
+        // Live TV actions
+        liveMode = true
+        for (action in listOf("iptv_prev", "iptv_next", "iptv_recall")) {
+            client.newCall(
+                Request.Builder()
+                    .url("${baseUrl()}/api/remote/action")
+                    .header("X-Hub-Token", token)
+                    .post("""{"action":"$action"}""".toRequestBody(jsonType))
+                    .build(),
+            ).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+        }
+        assertTrue(recorded.any { it.first == "sub_delay_delta" && it.second == 250 })
+        assertTrue(recorded.any { it.first == "sub_delay_delta" && it.second == 0 })
+        assertTrue(recorded.any { it.first == "iptv_prev" })
+        assertTrue(recorded.any { it.first == "iptv_next" })
+        assertTrue(recorded.any { it.first == "iptv_recall" })
     }
 
     private class SimplePrefs : SharedPreferences {

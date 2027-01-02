@@ -3850,4 +3850,15 @@
     <string name="oled_pause_dimmer_hint">Paused · Press any key to wake</string>
     <string name="iptv_osd_now_label">Now</string>
     <string name="iptv_osd_next_label">Next</string>
+    <string name="manual_input_toggle_on_tv">Enter Manually on TV</string>
+    <string name="manual_input_back_to_qr">Back to QR</string>
+    <string name="manual_input_save">Save</string>
+    <string name="manual_input_clear">Clear</string>
+    <string name="manual_input_saved">Saved securely on TV.</string>
+    <string name="manual_input_invalid_key">API key is invalid (minimum 16 characters, no spaces).</string>
+    <string name="manual_input_xtream_url_label">Server URL</string>
+    <string name="manual_input_xtream_user_label">Username</string>
+    <string name="manual_input_xtream_pass_label">Password</string>
+    <string name="manual_input_tmdb_key_label">TMDB API Key</string>
+    <string name="manual_input_gemini_key_label">Gemini API Key</string>
 </resources>

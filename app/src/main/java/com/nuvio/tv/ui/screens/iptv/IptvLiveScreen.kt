@@ -463,6 +463,9 @@ fun IptvLiveScreen(
             onSelectFormat = { configViewModel.setPreferredFormat(it) },
             onDisconnect = { configViewModel.disconnectAccount() },
             onDismiss = { configViewModel.closeDialog() },
+            onSaveManualCredentials = { url, user, pass, fmt ->
+                configViewModel.saveManualCredentials(url, user, pass, fmt)
+            },
         )
     }
 }

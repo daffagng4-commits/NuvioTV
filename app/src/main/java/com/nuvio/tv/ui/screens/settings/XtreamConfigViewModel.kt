@@ -3,11 +3,14 @@ package com.nuvio.tv.ui.screens.settings
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.iptv.XtreamAccountInfo
 import com.nuvio.tv.core.iptv.XtreamAccountStore
+import com.nuvio.tv.core.iptv.XtreamCredentials
 import com.nuvio.tv.core.iptv.XtreamRepository
 import com.nuvio.tv.core.iptv.XtreamStreamFormat
 import com.nuvio.tv.core.iptv.XtreamUrlBuilder
+import com.nuvio.tv.core.iptv.XtreamVerifyResult
 import com.nuvio.tv.core.qr.QrCodeGenerator
 import com.nuvio.tv.core.server.DeviceIpAddress
 import com.nuvio.tv.core.server.XtreamConfigServer
@@ -18,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 data class XtreamConfigUiState(
@@ -28,6 +32,7 @@ data class XtreamConfigUiState(
     val accountInfo: XtreamAccountInfo? = null,
     val serverUrl: String? = null,
     val qrBitmap: Bitmap? = null,
+    val isVerifyingManual: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
 )
@@ -128,6 +133,59 @@ class XtreamConfigViewModel @Inject constructor(
                 statusMessage = "Akun IPTV Lite diputuskan.",
                 errorMessage = null,
             )
+        }
+    }
+
+    fun saveManualCredentials(
+        serverUrl: String,
+        username: String,
+        password: String,
+        format: XtreamStreamFormat,
+    ) {
+        val normalizedUrl = XtreamUrlBuilder.normalizeBaseUrl(serverUrl)
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        if (normalizedUrl == null || cleanUser.isEmpty() || cleanPass.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "URL server, username, dan password wajib diisi dengan benar.",
+                    statusMessage = null,
+                )
+            }
+            return
+        }
+        val creds = XtreamCredentials(
+            serverUrl = normalizedUrl,
+            username = cleanUser,
+            password = cleanPass,
+            preferredFormat = format,
+        )
+        _uiState.update { it.copy(isVerifyingManual = true, errorMessage = null, statusMessage = null) }
+        viewModelScope.launch {
+            when (val result = xtreamRepository.verifyAccount(creds)) {
+                is XtreamVerifyResult.Success -> {
+                    accountStore.save(creds, result.accountInfo)
+                    xtreamRepository.clearCaches()
+                    _uiState.update { current ->
+                        snapshotFromStore(isDialogOpen = current.isDialogOpen).copy(
+                            serverUrl = current.serverUrl,
+                            qrBitmap = current.qrBitmap,
+                            isVerifyingManual = false,
+                            statusMessage = "Akun terhubung (${result.accountInfo.status}). Tab Live TV aktif di sidebar.",
+                            errorMessage = null,
+                        )
+                    }
+                }
+                is XtreamVerifyResult.Failure -> {
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingManual = false,
+                            errorMessage = XtreamUrlBuilder.redactForLog(result.message),
+                            statusMessage = null,
+                        )
+                    }
+                }
+            }
         }
     }
 

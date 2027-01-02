@@ -279,7 +279,10 @@ fun AboutSettingsContent(
             uiState = xtreamUiState,
             onSelectFormat = { xtreamConfigViewModel.setPreferredFormat(it) },
             onDisconnect = { xtreamConfigViewModel.disconnectAccount() },
-            onDismiss = { xtreamConfigViewModel.closeDialog() }
+            onDismiss = { xtreamConfigViewModel.closeDialog() },
+            onSaveManualCredentials = { url, user, pass, fmt ->
+                xtreamConfigViewModel.saveManualCredentials(url, user, pass, fmt)
+            },
         )
     }
 

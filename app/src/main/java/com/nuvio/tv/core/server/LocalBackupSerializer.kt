@@ -78,6 +78,7 @@ object LocalBackupSerializer {
                 scheduledNightModeStartHour = section.scheduledNightModeStartHour?.coerceIn(0, 23),
                 scheduledNightModeEndHour = section.scheduledNightModeEndHour?.coerceIn(0, 23),
                 confirmBackToExitEnabled = section.confirmBackToExitEnabled,
+                oledPauseDimmerEnabled = section.oledPauseDimmerEnabled,
             )
         }
 
@@ -100,6 +101,8 @@ object LocalBackupSerializer {
             )
         }
 
+        val cleanIptv = payload.iptvPreferences?.let(::sanitizeIptvPreferences)
+
         return LocalBackupPayload(
             schemaVersion = CURRENT_SCHEMA_VERSION,
             exportedAtUtc = payload.exportedAtUtc,
@@ -107,6 +110,7 @@ object LocalBackupSerializer {
             addons = cleanAddons,
             player = cleanPlayer,
             layoutAndTheme = cleanLayout,
+            iptvPreferences = cleanIptv,
         )
     }
 
@@ -156,9 +160,13 @@ object LocalBackupSerializer {
             return LocalBackupValidationResult.Invalid("Struktur field backup tidak sesuai.")
         } ?: return LocalBackupValidationResult.Invalid("Data backup tidak terbaca.")
 
-        if (parsed.addons == null && parsed.player == null && parsed.layoutAndTheme == null) {
+        if (parsed.addons == null &&
+            parsed.player == null &&
+            parsed.layoutAndTheme == null &&
+            parsed.iptvPreferences == null
+        ) {
             return LocalBackupValidationResult.Invalid(
-                "Backup tidak memiliki bagian data yang dapat dipulihkan (addons / player / layoutAndTheme)."
+                "Backup tidak memiliki bagian data yang dapat dipulihkan (addons / player / layoutAndTheme / iptvPreferences)."
             )
         }
 
@@ -256,6 +264,8 @@ object LocalBackupSerializer {
             section
         }
 
+        val validatedIptv = parsed.iptvPreferences?.let(::sanitizeIptvPreferences)
+
         val sanitizedPayload = LocalBackupPayload(
             schemaVersion = CURRENT_SCHEMA_VERSION,
             exportedAtUtc = parsed.exportedAtUtc,
@@ -263,16 +273,55 @@ object LocalBackupSerializer {
             addons = validatedAddons,
             player = validatedPlayer,
             layoutAndTheme = validatedLayout,
+            iptvPreferences = validatedIptv,
         )
         val summary = LocalBackupSummary(
             addonCount = validatedAddons?.urls?.size ?: 0,
             hasAddonsSection = validatedAddons != null,
             hasPlayerSection = validatedPlayer != null,
             hasLayoutThemeSection = validatedLayout != null,
+            hasIptvPreferencesSection = validatedIptv != null,
+            iptvFavoriteCount = validatedIptv?.favorites?.size ?: 0,
+            iptvHiddenCategoryCount = validatedIptv?.hiddenCategoryIds?.size ?: 0,
             exportedAtUtc = sanitizedPayload.exportedAtUtc,
             appVersion = sanitizedPayload.appVersion,
         )
         return LocalBackupValidationResult.Valid(sanitizedPayload, summary)
+    }
+
+    private fun sanitizeIptvPreferences(section: IptvPreferencesBackupSection): IptvPreferencesBackupSection {
+        val cleanFavorites = section.favorites
+            .mapNotNull { item ->
+                val name = item.name.trim()
+                val categoryId = item.categoryId.trim()
+                if (item.streamId <= 0 || name.isEmpty() || name.length > 160 || categoryId.isEmpty() || categoryId.length > 64) {
+                    return@mapNotNull null
+                }
+                val safeIcon = item.streamIcon?.trim()?.takeIf { icon ->
+                    isValidHttpUrl(icon) &&
+                        !icon.contains('@') &&
+                        !icon.contains("username=", ignoreCase = true) &&
+                        !icon.contains("password=", ignoreCase = true) &&
+                        !icon.contains("/live/", ignoreCase = true)
+                }
+                IptvFavoriteBackupItem(
+                    streamId = item.streamId,
+                    name = name,
+                    categoryId = categoryId,
+                    streamIcon = safeIcon,
+                )
+            }
+            .distinctBy { it.streamId }
+            .take(500)
+        val cleanHidden = section.hiddenCategoryIds
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it.length <= 64 }
+            .distinct()
+            .take(500)
+        return IptvPreferencesBackupSection(
+            favorites = cleanFavorites,
+            hiddenCategoryIds = cleanHidden,
+        )
     }
 
     private fun isValidHttpUrl(value: String): Boolean {

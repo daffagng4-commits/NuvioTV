@@ -157,6 +157,14 @@ class CompanionHubServer(
             "/api/backup/restore" -> requireAuth(session) {
                 if (method == Method.POST) handleBackupRestore(session) else methodNotAllowed(session)
             }
+            "/api/remote/state" -> requireAuth(session) {
+                if (method == Method.GET) {
+                    jsonResponse(Response.Status.OK, CompanionHubPlayerBridge.currentState())
+                } else methodNotAllowed(session)
+            }
+            "/api/remote/action" -> requireAuth(session) {
+                if (method == Method.POST) handleRemoteAction(session) else methodNotAllowed(session)
+            }
             else -> drainAndRespond(session, Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
         }
     }
@@ -322,6 +330,35 @@ class CompanionHubServer(
             is LocalBackupValidationResult.Valid -> toActionResponse(callbacks.applyBackupPayload(parsed.payload))
             is LocalBackupValidationResult.Invalid -> jsonError(Response.Status.BAD_REQUEST, parsed.message)
         }
+    }
+
+    private fun handleRemoteAction(session: IHTTPSession): Response {
+        val body = readBodySafely(session, MAX_SMALL_BODY_BYTES)
+            ?: return jsonError(Response.Status.BAD_REQUEST, "Payload terlalu besar.", closeConnection = true)
+        val obj = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
+            ?: return jsonError(Response.Status.BAD_REQUEST, "JSON tidak valid.")
+        val action = obj.get("action")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        val deltaEl = obj.get("deltaMs")
+        val resetFlag = obj.get("reset")?.takeIf { it.isJsonPrimitive }?.let {
+            runCatching { it.asBoolean }.getOrDefault(false)
+        } ?: false
+        val deltaMs = when {
+            resetFlag -> 0
+            deltaEl == null || deltaEl.isJsonNull -> null
+            deltaEl.isJsonPrimitive && deltaEl.asJsonPrimitive.isNumber -> runCatching { deltaEl.asInt }.getOrNull()
+            deltaEl.isJsonPrimitive && deltaEl.asString.equals("reset", ignoreCase = true) -> 0
+            else -> return jsonError(Response.Status.BAD_REQUEST, "Nilai deltaMs tidak valid.")
+        }
+        val result = CompanionHubPlayerBridge.dispatchAction(action, deltaMs)
+        val state = CompanionHubPlayerBridge.currentState()
+        return jsonResponse(
+            status = if (result.ok) Response.Status.OK else Response.Status.BAD_REQUEST,
+            body = if (result.ok) {
+                mapOf("ok" to true, "message" to result.message, "state" to state)
+            } else {
+                mapOf("ok" to false, "error" to result.message, "state" to state)
+            },
+        )
     }
 
     private inline fun requireAuth(session: IHTTPSession, block: () -> Response): Response {

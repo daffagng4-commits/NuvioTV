@@ -16,8 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * - Hidden category IDs (to declutter noisy provider category lists)
  * - Recent channels (max [MAX_RECENT_CHANNELS] unique, newest-first)
  *
- * Strictly NEVER stores server URLs, usernames, passwords, or playable URLs,
- * and is NEVER exported into LocalBackupSerializer JSON.
+ * Strictly NEVER stores server URLs, usernames, passwords, or playable URLs.
+ * Only hidden category IDs (credential-free) may be included in LocalBackupSerializer JSON.
  */
 @Singleton
 class XtreamChannelPreferencesStore internal constructor(
@@ -68,6 +68,12 @@ class XtreamChannelPreferencesStore internal constructor(
         val updated = current - categoryId
         prefs.edit().putStringSet(KEY_HIDDEN_CATEGORY_IDS, updated.toSet()).apply()
         _hiddenCategoryIds.value = updated
+    }
+
+    fun setHiddenCategoryIds(ids: Set<String>) {
+        val cleaned = ids.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        prefs.edit().putStringSet(KEY_HIDDEN_CATEGORY_IDS, cleaned).apply()
+        _hiddenCategoryIds.value = cleaned
     }
 
     fun clearHiddenCategories() {

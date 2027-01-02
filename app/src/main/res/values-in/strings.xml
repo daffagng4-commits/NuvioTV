@@ -3643,5 +3643,16 @@
     <string name="oled_pause_dimmer_hint">Dijeda · Tekan tombol mana saja untuk bangun</string>
     <string name="iptv_osd_now_label">Sekarang</string>
     <string name="iptv_osd_next_label">Berikutnya</string>
+    <string name="manual_input_toggle_on_tv">Input Manual di TV</string>
+    <string name="manual_input_back_to_qr">Kembali ke QR</string>
+    <string name="manual_input_save">Simpan</string>
+    <string name="manual_input_clear">Hapus</string>
+    <string name="manual_input_saved">Berhasil disimpan dengan aman di TV.</string>
+    <string name="manual_input_invalid_key">API key tidak valid (minimal 16 karakter, tanpa spasi).</string>
+    <string name="manual_input_xtream_url_label">URL Server</string>
+    <string name="manual_input_xtream_user_label">Username</string>
+    <string name="manual_input_xtream_pass_label">Password</string>
+    <string name="manual_input_tmdb_key_label">TMDB API Key</string>
+    <string name="manual_input_gemini_key_label">Gemini API Key</string>
 
 </resources>

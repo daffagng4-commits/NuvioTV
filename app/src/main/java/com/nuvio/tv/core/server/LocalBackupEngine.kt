@@ -40,6 +40,8 @@ class LocalBackupEngine @Inject constructor(
     private val themeDataStore: ThemeDataStore,
     private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     private val imagePerformancePreferences: ImagePerformancePreferences,
+    private val xtreamFavoritesStore: com.nuvio.tv.core.iptv.XtreamFavoritesStore,
+    private val xtreamChannelPreferencesStore: com.nuvio.tv.core.iptv.XtreamChannelPreferencesStore,
 ) {
     fun exportCurrentBackupJson(): String = runBlocking {
         AutoSyncPreferences.ensureLoaded(context)
@@ -101,6 +103,7 @@ class LocalBackupEngine @Inject constructor(
                 scheduledNightModeStartHour = player.scheduledNightModeStartHour,
                 scheduledNightModeEndHour = player.scheduledNightModeEndHour,
                 confirmBackToExitEnabled = player.confirmBackToExitEnabled,
+                oledPauseDimmerEnabled = player.oledPauseDimmerEnabled,
             ),
             layoutAndTheme = LayoutThemeBackupSection(
                 homeLayout = homeLayout.name,
@@ -118,8 +121,26 @@ class LocalBackupEngine @Inject constructor(
                 memoryOnlyVerticalScroll = memoryOnlyVerticalScroll,
                 modernSidebarBlurEnabled = modernSidebarBlurEnabled,
             ),
+            iptvPreferences = buildCredentialFreeIptvBackupSection(),
         )
         LocalBackupSerializer.encode(payload)
+    }
+
+    private fun buildCredentialFreeIptvBackupSection(): IptvPreferencesBackupSection? {
+        val favs = xtreamFavoritesStore.favorites.value.map { fav ->
+            IptvFavoriteBackupItem(
+                streamId = fav.streamId,
+                name = fav.name,
+                categoryId = fav.categoryId,
+                streamIcon = fav.streamIcon,
+            )
+        }
+        val hidden = xtreamChannelPreferencesStore.hiddenCategoryIds.value.toList().sorted()
+        return if (favs.isEmpty() && hidden.isEmpty()) {
+            null
+        } else {
+            IptvPreferencesBackupSection(favorites = favs, hiddenCategoryIds = hidden)
+        }
     }
 
     suspend fun applyBackupPayload(payload: LocalBackupPayload) {
@@ -187,6 +208,9 @@ class LocalBackupEngine @Inject constructor(
             player.confirmBackToExitEnabled?.let {
                 playerSettingsDataStore.setConfirmBackToExitEnabled(it)
             }
+            player.oledPauseDimmerEnabled?.let {
+                playerSettingsDataStore.setOledPauseDimmerEnabled(it)
+            }
         }
 
         payload.layoutAndTheme?.let { layout ->
@@ -222,6 +246,20 @@ class LocalBackupEngine @Inject constructor(
                     if (blurEnabled) SidebarGlass.DARK else SidebarGlass.NONE,
                 )
             }
+        }
+
+        payload.iptvPreferences?.let { iptv ->
+            xtreamFavoritesStore.replaceAll(
+                iptv.favorites.map { item ->
+                    com.nuvio.tv.core.iptv.XtreamFavoriteChannel(
+                        streamId = item.streamId,
+                        name = item.name,
+                        categoryId = item.categoryId,
+                        streamIcon = item.streamIcon,
+                    )
+                },
+            )
+            xtreamChannelPreferencesStore.setHiddenCategoryIds(iptv.hiddenCategoryIds.toSet())
         }
     }
 }

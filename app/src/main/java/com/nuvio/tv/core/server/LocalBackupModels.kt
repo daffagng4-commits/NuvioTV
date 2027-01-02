@@ -12,6 +12,7 @@ data class LocalBackupPayload(
     val addons: AddonsBackupSection? = null,
     val player: PlayerBackupSection? = null,
     val layoutAndTheme: LayoutThemeBackupSection? = null,
+    val iptvPreferences: IptvPreferencesBackupSection? = null,
 )
 
 data class AddonsBackupSection(
@@ -46,6 +47,7 @@ data class PlayerBackupSection(
     val scheduledNightModeStartHour: Int? = null,
     val scheduledNightModeEndHour: Int? = null,
     val confirmBackToExitEnabled: Boolean? = null,
+    val oledPauseDimmerEnabled: Boolean? = null,
 )
 
 data class LayoutThemeBackupSection(
@@ -65,11 +67,26 @@ data class LayoutThemeBackupSection(
     val modernSidebarBlurEnabled: Boolean? = null,
 )
 
+data class IptvFavoriteBackupItem(
+    val streamId: Int,
+    val name: String,
+    val categoryId: String,
+    val streamIcon: String? = null,
+)
+
+data class IptvPreferencesBackupSection(
+    val favorites: List<IptvFavoriteBackupItem> = emptyList(),
+    val hiddenCategoryIds: List<String> = emptyList(),
+)
+
 data class LocalBackupSummary(
     val addonCount: Int,
     val hasAddonsSection: Boolean,
     val hasPlayerSection: Boolean,
     val hasLayoutThemeSection: Boolean,
+    val hasIptvPreferencesSection: Boolean = false,
+    val iptvFavoriteCount: Int = 0,
+    val iptvHiddenCategoryCount: Int = 0,
     val exportedAtUtc: String,
     val appVersion: String,
 )

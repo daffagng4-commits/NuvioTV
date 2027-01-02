@@ -49,6 +49,14 @@ class XtreamFavoritesStore @Inject constructor(
         return !exists
     }
 
+    fun replaceAll(items: List<XtreamFavoriteChannel>) {
+        val cleaned = items
+            .filter { it.streamId > 0 && it.name.isNotBlank() && it.categoryId.isNotBlank() }
+            .distinctBy { it.streamId }
+        persist(cleaned)
+        _favorites.value = cleaned
+    }
+
     fun clear() {
         prefs.edit().remove(KEY_FAVORITES_JSON).apply()
         _favorites.value = emptyList()

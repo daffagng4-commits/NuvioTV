@@ -433,10 +433,11 @@ private fun AudioControlsContent(
     val canDecreaseCenterMix = isCenterMixAvailable && currentCenterMixDb > CENTER_MIX_LEVEL_MIN_DB
     val canIncreaseCenterMix = isCenterMixAvailable && currentCenterMixDb < CENTER_MIX_LEVEL_MAX_DB
 
-    val belowCenterFocusRequester = if (isNightModeAvailable) {
-        nightModeFocusRequester
-    } else {
-        persistFocusRequester
+    val quickBoostFirstFocusRequester = remember { FocusRequester() }
+    val belowCenterFocusRequester = when {
+        isNightModeAvailable -> nightModeFocusRequester
+        isAmplificationAvailable -> quickBoostFirstFocusRequester
+        else -> persistFocusRequester
     }
     val firstDelayFocusRequester = if (canDecreaseDelay) {
         delayMinusFocusRequester
@@ -642,7 +643,11 @@ private fun AudioControlsContent(
                         .focusProperties {
                             start = persistLeftFocusRequester
                             up = persistUpFocusRequester
-                            down = if (isCenterMixAvailable) soundPresetFocusRequester else persistFocusRequester
+                            down = when {
+                                isAmplificationAvailable -> quickBoostFirstFocusRequester
+                                isCenterMixAvailable -> soundPresetFocusRequester
+                                else -> persistFocusRequester
+                            }
                         },
                     colors = CardDefaults.colors(
                         containerColor = if (nightModeOn) NuvioTheme.colors.Secondary else Color.Transparent,
@@ -677,13 +682,20 @@ private fun AudioControlsContent(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    quickBoostPresets.forEach { presetDb ->
+                    quickBoostPresets.forEachIndexed { index, presetDb ->
                         val isPresetActive = currentDb == presetDb
                         Card(
                             onClick = {
                                 onAmplificationChange(presetDb, AudioControlFocusTarget.AmpPlus)
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (index == 0) Modifier.focusRequester(quickBoostFirstFocusRequester) else Modifier)
+                                .focusProperties {
+                                    up = if (isNightModeAvailable) nightModeFocusRequester else persistUpFocusRequester
+                                    down = if (isNightModeAvailable && isCenterMixAvailable) soundPresetFocusRequester else persistFocusRequester
+                                    if (index == 0) start = persistLeftFocusRequester
+                                },
                             colors = CardDefaults.colors(
                                 containerColor = if (isPresetActive) NuvioTheme.colors.Secondary else Color.Transparent,
                                 focusedContainerColor = NuvioTheme.colors.FocusBackground
@@ -735,7 +747,7 @@ private fun AudioControlsContent(
                         .focusRequester(soundPresetFocusRequester)
                         .focusProperties {
                             start = persistLeftFocusRequester
-                            up = nightModeFocusRequester
+                            up = if (isAmplificationAvailable) quickBoostFirstFocusRequester else nightModeFocusRequester
                             down = persistFocusRequester
                         },
                     colors = CardDefaults.colors(
@@ -789,6 +801,7 @@ private fun AudioControlsContent(
                         start = persistLeftFocusRequester
                         up = when {
                             isNightModeAvailable && isCenterMixAvailable -> soundPresetFocusRequester
+                            isAmplificationAvailable -> quickBoostFirstFocusRequester
                             isNightModeAvailable -> nightModeFocusRequester
                             else -> persistUpFocusRequester
                         }

@@ -5,10 +5,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +29,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,6 +99,12 @@ private fun TranslateKeyQrDialog(
     var serverUrl by remember { mutableStateOf<String?>(null) }
     var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var manualMode by remember { mutableStateOf(false) }
+    var manualKey by remember { mutableStateOf("") }
+    var manualFeedback by remember { mutableStateOf<String?>(null) }
+    var manualFeedbackError by remember { mutableStateOf(false) }
+    val strSaved = stringResource(R.string.manual_input_saved)
+    val strInvalidKey = stringResource(R.string.manual_input_invalid_key)
     val closeFocus = remember { FocusRequester() }
 
     DisposableEffect(Unit) {
@@ -137,14 +147,83 @@ private fun TranslateKeyQrDialog(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!errorMessage.isNullOrBlank()) {
+            when {
+                manualMode -> {
+                    OutlinedTextField(
+                        value = manualKey,
+                        onValueChange = { manualKey = it },
+                        label = { Text(stringResource(R.string.manual_input_gemini_key_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.White,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.28f),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            cursorColor = Color.White,
+                            focusedLabelColor = Color.White,
+                            unfocusedLabelColor = NuvioTheme.colors.TextSecondary,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    manualFeedback?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (manualFeedbackError) Color(0xFFFECACA) else Color(0xFFBBF7D0),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val cleaned = manualKey.trim()
+                                val valid = cleaned.length >= 16 && cleaned.none { it.isWhitespace() || it.isISOControl() }
+                                if (valid) {
+                                    SubtitleTranslateSettings.setGeminiApiKey(context, cleaned)
+                                    manualKey = ""
+                                    manualFeedback = strSaved
+                                    manualFeedbackError = false
+                                } else {
+                                    manualFeedback = strInvalidKey
+                                    manualFeedbackError = true
+                                }
+                            },
+                            colors = ButtonDefaults.colors(
+                                containerColor = NuvioTheme.colors.Secondary,
+                                focusedContainerColor = Color.White,
+                                contentColor = NuvioTheme.colors.OnSecondary,
+                                focusedContentColor = Color.Black,
+                            ),
+                        ) {
+                            Text(text = stringResource(R.string.manual_input_save))
+                        }
+                        if (hasGeminiKey) {
+                            Button(
+                                onClick = {
+                                    SubtitleTranslateSettings.clearGeminiApiKey(context)
+                                    manualFeedback = null
+                                },
+                                colors = ButtonDefaults.colors(
+                                    containerColor = Color(0xFFB91C1C),
+                                    focusedContainerColor = Color.White,
+                                    contentColor = Color.White,
+                                    focusedContentColor = Color.Black,
+                                ),
+                            ) {
+                                Text(text = stringResource(R.string.manual_input_clear))
+                            }
+                        }
+                    }
+                }
+                !errorMessage.isNullOrBlank() -> {
                 Text(
                     text = errorMessage.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFFFB37A),
                     textAlign = TextAlign.Center,
                 )
-            } else {
+            } else -> {
                 qrBitmap?.let { bitmap ->
                     Image(
                         bitmap = bitmap.asImageBitmap(),
@@ -171,18 +250,39 @@ private fun TranslateKeyQrDialog(
                     textAlign = TextAlign.Center,
                 )
             }
+            }
 
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.focusRequester(closeFocus),
-                colors = ButtonDefaults.colors(
-                    containerColor = NuvioTheme.colors.BackgroundCard,
-                    focusedContainerColor = Color.White,
-                    contentColor = NuvioTheme.colors.TextPrimary,
-                    focusedContentColor = Color.Black,
-                ),
-            ) {
-                Text(text = stringResource(R.string.sub_translate_qr_close))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        manualMode = !manualMode
+                        manualFeedback = null
+                    },
+                    colors = ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        focusedContainerColor = Color.White,
+                        contentColor = NuvioTheme.colors.TextPrimary,
+                        focusedContentColor = Color.Black,
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (manualMode) R.string.manual_input_back_to_qr else R.string.manual_input_toggle_on_tv,
+                        ),
+                    )
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.focusRequester(closeFocus),
+                    colors = ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        focusedContainerColor = Color.White,
+                        contentColor = NuvioTheme.colors.TextPrimary,
+                        focusedContentColor = Color.Black,
+                    ),
+                ) {
+                    Text(text = stringResource(R.string.sub_translate_qr_close))
+                }
             }
         }
     }

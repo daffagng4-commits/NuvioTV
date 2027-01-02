@@ -368,7 +368,10 @@ class PlayerRuntimeController(
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
+    private val companionRemoteListener = createCompanionRemoteListener()
+
     init {
+        com.nuvio.tv.core.server.CompanionHubPlayerBridge.register(companionRemoteListener)
         scope.launch {
             _uiState
                 .map { it.isPlaying }
@@ -975,6 +978,7 @@ class PlayerRuntimeController(
     }
 
     fun onCleared() {
+        com.nuvio.tv.core.server.CompanionHubPlayerBridge.unregister(companionRemoteListener)
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         oledPauseDimmerJob?.cancel()

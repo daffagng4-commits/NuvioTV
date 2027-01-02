@@ -5,7 +5,6 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
-import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -106,13 +105,43 @@ object XtreamShortEpgParser {
         if (!looksBase64) return value
 
         return runCatching {
-            val bytes = Base64.getDecoder().decode(compact)
+            val bytes = decodeBase64Bytes(compact) ?: return@runCatching value
             val decoded = String(bytes, StandardCharsets.UTF_8)
             val hasBadControl = decoded.any { ch ->
                 ch == '\uFFFD' || (ch.isISOControl() && ch != '\n' && ch != '\r' && ch != '\t')
             }
             if (decoded.isNotEmpty() && !hasBadControl) decoded else value
         }.getOrDefault(value)
+    }
+
+    private fun decodeBase64Bytes(input: String): ByteArray? {
+        if (input.isEmpty() || input.length % 4 != 0) return null
+        val out = java.io.ByteArrayOutputStream((input.length / 4) * 3)
+        var i = 0
+        while (i < input.length) {
+            val c0 = b64Index(input[i])
+            val c1 = b64Index(input[i + 1])
+            val c2 = if (input[i + 2] == '=') -2 else b64Index(input[i + 2])
+            val c3 = if (input[i + 3] == '=') -2 else b64Index(input[i + 3])
+            if (c0 < 0 || c1 < 0 || c2 == -1 || c3 == -1) return null
+            val triple = (c0 shl 18) or (c1 shl 12) or
+                ((if (c2 >= 0) c2 else 0) shl 6) or
+                (if (c3 >= 0) c3 else 0)
+            out.write((triple ushr 16) and 0xFF)
+            if (c2 >= 0) out.write((triple ushr 8) and 0xFF)
+            if (c3 >= 0) out.write(triple and 0xFF)
+            i += 4
+        }
+        return out.toByteArray()
+    }
+
+    private fun b64Index(ch: Char): Int = when (ch) {
+        in 'A'..'Z' -> ch - 'A'
+        in 'a'..'z' -> ch - 'a' + 26
+        in '0'..'9' -> ch - '0' + 52
+        '+' -> 62
+        '/' -> 63
+        else -> -1
     }
 
     private fun parseDateToEpochSec(raw: String?, timeZone: TimeZone): Long? {
