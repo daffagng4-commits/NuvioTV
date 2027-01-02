@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
  * same ranking order.
  */
 internal object EasyModeRankedStreamsHolder {
+    internal const val MAX_ENTRIES = 16
     private const val DEFAULT_TTL_MS = 30L * 60_000L
 
     private data class Entry(
@@ -47,25 +48,42 @@ internal object EasyModeRankedStreamsHolder {
         return false
     }
 
-    fun set(key: String, streams: List<Stream>) {
+    @Synchronized
+    fun set(
+        key: String,
+        streams: List<Stream>,
+        nowMs: Long = System.currentTimeMillis(),
+        ttlMs: Long = DEFAULT_TTL_MS,
+    ) {
         if (key.isBlank()) return
+        pruneExpired(nowMs)
         if (streams.isEmpty()) {
             entries.remove(key)
             return
         }
         entries[key] = Entry(
             streams = streams,
-            expiresAtMs = System.currentTimeMillis() + DEFAULT_TTL_MS,
+            expiresAtMs = nowMs + ttlMs,
         )
+        while (entries.size > MAX_ENTRIES) {
+            val oldestKey = entries.entries.minByOrNull { it.value.expiresAtMs }?.key ?: break
+            entries.remove(oldestKey)
+        }
     }
 
-    fun get(key: String): List<Stream> {
+    fun get(key: String, nowMs: Long = System.currentTimeMillis()): List<Stream> {
         val entry = entries[key] ?: return emptyList()
-        if (entry.expiresAtMs <= System.currentTimeMillis()) {
+        if (entry.expiresAtMs <= nowMs) {
             entries.remove(key, entry)
             return emptyList()
         }
         return entry.streams
+    }
+
+    internal fun size(): Int = entries.size
+
+    private fun pruneExpired(nowMs: Long) {
+        entries.entries.removeIf { it.value.expiresAtMs <= nowMs }
     }
 
     @Synchronized

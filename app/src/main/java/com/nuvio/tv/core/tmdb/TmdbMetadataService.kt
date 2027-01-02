@@ -48,6 +48,37 @@ private val YOUTUBE_VIDEO_ID_REGEX = Regex("^[a-zA-Z0-9_-]{11}$")
 private const val TMDB_TALK_GENRE_ID = 10767
 private val TALK_SHOW_HOST_CHARACTER_REGEX = Regex("\\b(co-?)?host(s|ess)?\\b", RegexOption.IGNORE_CASE)
 
+internal class BoundedLruCache<K : Any, V : Any>(private val maxEntries: Int) {
+    init {
+        require(maxEntries > 0) { "maxEntries must be > 0" }
+    }
+
+    private val map = object : LinkedHashMap<K, V>(maxEntries, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean =
+            size > maxEntries
+    }
+
+    @Synchronized
+    operator fun get(key: K): V? = map[key]
+
+    @Synchronized
+    operator fun set(key: K, value: V) {
+        map[key] = value
+    }
+
+    @Synchronized
+    fun clear() {
+        map.clear()
+    }
+
+    @Synchronized
+    fun size(): Int = map.size
+
+    @Synchronized
+    fun firstValueOrNull(predicate: (K) -> Boolean): V? =
+        map.entries.firstOrNull { predicate(it.key) }?.value
+}
+
 @Singleton
 class TmdbMetadataService(
     private val tmdbApi: TmdbApi,
@@ -56,16 +87,16 @@ class TmdbMetadataService(
     @Inject
     constructor(tmdbApi: TmdbApi) : this(tmdbApi, Dispatchers.IO)
 
-    // In-memory caches
-    private val enrichmentCache = ConcurrentHashMap<String, TmdbEnrichment>()
-    private val episodeCache = ConcurrentHashMap<String, Map<Pair<Int, Int>, TmdbEpisodeEnrichment>>()
+    // Bounded LRU in-memory caches (2 GB RAM ARM32 TV box budget)
+    private val enrichmentCache = BoundedLruCache<String, TmdbEnrichment>(64)
+    private val episodeCache = BoundedLruCache<String, Map<Pair<Int, Int>, TmdbEpisodeEnrichment>>(32)
     private val enrichmentInFlight = ConcurrentHashMap<String, CompletableDeferred<TmdbEnrichment?>>()
     private val episodeInFlight = ConcurrentHashMap<String, CompletableDeferred<Map<Pair<Int, Int>, TmdbEpisodeEnrichment>>>()
-    private val personCache = ConcurrentHashMap<String, PersonDetail>()
-    private val moreLikeThisCache = ConcurrentHashMap<String, List<MetaPreview>>()
-    private val entityHeaderCache = ConcurrentHashMap<String, TmdbEntityHeader>()
-    private val entityRailCache = ConcurrentHashMap<String, List<MetaPreview>>()
-    private val entityBrowseCache = ConcurrentHashMap<String, TmdbEntityBrowseData>()
+    private val personCache = BoundedLruCache<String, PersonDetail>(64)
+    private val moreLikeThisCache = BoundedLruCache<String, List<MetaPreview>>(32)
+    private val entityHeaderCache = BoundedLruCache<String, TmdbEntityHeader>(64)
+    private val entityRailCache = BoundedLruCache<String, List<MetaPreview>>(32)
+    private val entityBrowseCache = BoundedLruCache<String, TmdbEntityBrowseData>(32)
     @Volatile
     private var lastApiKeyVersion: Long = TmdbUserKeyStore.keyVersion()
 
@@ -89,7 +120,7 @@ class TmdbMetadataService(
     /** The original title from an enrichment that is already in memory; TMDB is not asked. */
     fun cachedOriginalTitle(tmdbId: String, contentType: ContentType): String? {
         val prefix = "$tmdbId:${contentType.name}:"
-        return enrichmentCache.entries.firstOrNull { it.key.startsWith(prefix) }?.value?.originalTitle
+        return enrichmentCache.firstValueOrNull { it.startsWith(prefix) }?.originalTitle
     }
 
     suspend fun fetchEnrichment(
@@ -234,7 +265,7 @@ class TmdbMetadataService(
                             }
                         }
                     }.getOrElse {
-                        Log.w(TAG, "Failed to fetch English credits fallback for $numericId: ${it.message}")
+                        Log.w(TAG, "Failed to fetch English credits fallback for $numericId: ${TmdbUserKeyStore.redactForLog(it.message)}")
                         emptyMap()
                     }
                 } else {
@@ -523,7 +554,7 @@ class TmdbMetadataService(
                 requestDeferred.cancel(e)
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to fetch TMDB enrichment: ${e.message}", e)
+                Log.e(TAG, "Failed to fetch TMDB enrichment: ${TmdbUserKeyStore.redactForLog(e.message)}")
                 requestDeferred.complete(null)
                 null
             } finally {
@@ -543,14 +574,14 @@ class TmdbMetadataService(
             "tv" -> runCatching {
                 tmdbApi.getTvVideos(tmdbId, TMDB_API_KEY, preferredLanguage).body()?.results.orEmpty()
             }.getOrElse {
-                Log.w(TAG, "Failed to fetch localized TV trailers for $tmdbId: ${it.message}")
+                Log.w(TAG, "Failed to fetch localized TV trailers for $tmdbId: ${TmdbUserKeyStore.redactForLog(it.message)}")
                 emptyList()
             }
 
             else -> runCatching {
                 tmdbApi.getMovieVideos(tmdbId, TMDB_API_KEY, preferredLanguage).body()?.results.orEmpty()
             }.getOrElse {
-                Log.w(TAG, "Failed to fetch localized movie trailers for $tmdbId: ${it.message}")
+                Log.w(TAG, "Failed to fetch localized movie trailers for $tmdbId: ${TmdbUserKeyStore.redactForLog(it.message)}")
                 emptyList()
             }
         }
@@ -566,7 +597,7 @@ class TmdbMetadataService(
                     tmdbApi.getTvVideos(tmdbId, TMDB_API_KEY, TMDB_TRAILER_FALLBACK_LANGUAGE)
                         .body()?.results.orEmpty()
                 }.getOrElse {
-                    Log.w(TAG, "Failed to fetch fallback TV trailers for $tmdbId: ${it.message}")
+                    Log.w(TAG, "Failed to fetch fallback TV trailers for $tmdbId: ${TmdbUserKeyStore.redactForLog(it.message)}")
                     emptyList()
                 }
 
@@ -574,7 +605,7 @@ class TmdbMetadataService(
                     tmdbApi.getMovieVideos(tmdbId, TMDB_API_KEY, TMDB_TRAILER_FALLBACK_LANGUAGE)
                         .body()?.results.orEmpty()
                 }.getOrElse {
-                    Log.w(TAG, "Failed to fetch fallback movie trailers for $tmdbId: ${it.message}")
+                    Log.w(TAG, "Failed to fetch fallback movie trailers for $tmdbId: ${TmdbUserKeyStore.redactForLog(it.message)}")
                     emptyList()
                 }
             }
@@ -656,7 +687,7 @@ class TmdbMetadataService(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                Log.w(TAG, "Failed to fetch TMDB season $season: ${e.message}")
+                                Log.w(TAG, "Failed to fetch TMDB season $season: ${TmdbUserKeyStore.redactForLog(e.message)}")
                                 emptyMap()
                             }
                         }
@@ -786,7 +817,7 @@ class TmdbMetadataService(
         }
     }
 
-    private val collectionCache = ConcurrentHashMap<String, TmdbMovieCollection>()
+    private val collectionCache = BoundedLruCache<String, TmdbMovieCollection>(32)
 
     suspend fun fetchMovieCollection(
         collectionId: Int,
@@ -883,7 +914,7 @@ class TmdbMetadataService(
             collectionCache[cacheKey] = collection
             collection
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to fetch collection for $collectionId: ${e.message}")
+            Log.w(TAG, "Failed to fetch collection for $collectionId: ${TmdbUserKeyStore.redactForLog(e.message)}")
             TmdbMovieCollection(name = null, items = emptyList())
         }
     }
@@ -1002,7 +1033,7 @@ class TmdbMetadataService(
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to fetch ${entityKind.routeValue} header for $entityId: ${e.message}")
+            Log.w(TAG, "Failed to fetch ${entityKind.routeValue} header for $entityId: ${TmdbUserKeyStore.redactForLog(e.message)}")
             null
         } ?: fallbackName?.takeIf { it.isNotBlank() }?.let {
             TmdbEntityHeader(
@@ -1109,7 +1140,7 @@ class TmdbMetadataService(
         } catch (e: Exception) {
             Log.w(
                 TAG,
-                "Failed to fetch ${entityKind.routeValue} rail ${railType.value}/${mediaType.value} for $entityId: ${e.message}"
+                "Failed to fetch ${entityKind.routeValue} rail ${railType.value}/${mediaType.value} for $entityId: ${TmdbUserKeyStore.redactForLog(e.message)}"
             )
             TmdbEntityRailPageResult(items = emptyList(), hasMore = false)
         }
@@ -1414,7 +1445,7 @@ class TmdbMetadataService(
                 personCache[cacheKey] = detail
                 detail
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to fetch person detail: ${e.message}", e)
+                Log.e(TAG, "Failed to fetch person detail: ${TmdbUserKeyStore.redactForLog(e.message)}")
                 null
             }
         }

@@ -213,6 +213,11 @@ fun IptvInPlayerChannelDrawer(
     val uiState by viewModel.uiState.collectAsState()
     val listState = rememberLazyListState()
     val focusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+
+    LaunchedEffect(uiState.channels) {
+        val validIds = uiState.channels.mapTo(HashSet()) { it.streamId }
+        focusRequesters.keys.retainAll(validIds)
+    }
     val favLabel = stringResource(R.string.iptv_live_favorites_category, 0).substringBefore(" (")
     val recentLabel = stringResource(R.string.iptv_live_recent_category, 0).substringBefore(" (")
 

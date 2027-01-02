@@ -115,7 +115,7 @@ class TmdbService @Inject constructor(
             requestDeferred.cancel(e)
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error looking up TMDB ID for $imdbId: ${e.message}", e)
+            Log.e(TAG, "Error looking up TMDB ID for $imdbId: ${TmdbUserKeyStore.redactForLog(e.message)}")
             requestDeferred.complete(null)
             null
         } finally {
@@ -189,7 +189,7 @@ class TmdbService @Inject constructor(
             requestDeferred.cancel(e)
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error looking up IMDB ID for $tmdbId: ${e.message}", e)
+            Log.e(TAG, "Error looking up IMDB ID for $tmdbId: ${TmdbUserKeyStore.redactForLog(e.message)}")
             requestDeferred.complete(null)
             null
         } finally {

@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +47,10 @@ import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.player.subtranslate.MlKitModelState
 import com.nuvio.tv.ui.screens.player.subtranslate.SubtitleTranslateSettings
 import com.nuvio.tv.ui.theme.NuvioTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Auto-Translate settings rows (Gemini Flash + ML Kit offline) kept outside PlayerSettingsDataStore. */
 @Composable
@@ -106,28 +110,69 @@ private fun TranslateKeyQrDialog(
     val strSaved = stringResource(R.string.manual_input_saved)
     val strInvalidKey = stringResource(R.string.manual_input_invalid_key)
     val closeFocus = remember { FocusRequester() }
+    val coroutineScope = rememberCoroutineScope()
 
     DisposableEffect(Unit) {
-        val ip = DeviceIpAddress.get(context)
+        val serverLock = Any()
+        var disposed = false
         var activeServer: TranslateKeyConfigServer? = null
-        if (ip.isNullOrBlank()) {
-            errorMessage = "Wi-Fi / LAN tidak terhubung. Sambungkan TV dan HP ke jaringan yang sama lalu coba lagi."
-        } else {
-            activeServer = TranslateKeyConfigServer.startOnAvailablePort(
+        val startJob = coroutineScope.launch(Dispatchers.IO) {
+            val ip = DeviceIpAddress.get(context)
+            if (ip.isNullOrBlank()) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (!disposed) {
+                        errorMessage = "Wi-Fi / LAN tidak terhubung. Sambungkan TV dan HP ke jaringan yang sama lalu coba lagi."
+                    }
+                }
+                return@launch
+            }
+            val started = TranslateKeyConfigServer.startOnAvailablePort(
                 isKeyConfiguredProvider = { SubtitleTranslateSettings.hasGeminiApiKey.value },
                 onKeySaved = { key -> SubtitleTranslateSettings.setGeminiApiKey(context, key) },
                 onKeyCleared = { SubtitleTranslateSettings.clearGeminiApiKey(context) },
             )
-            if (activeServer == null) {
-                errorMessage = "Tidak ada port lokal yang tersedia."
-            } else {
-                val url = "http://$ip:${activeServer.listeningPort}"
-                serverUrl = url
-                qrBitmap = runCatching { QrCodeGenerator.generate(url, 420, margin = 2) }.getOrNull()
+            if (started == null) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (!disposed) {
+                        errorMessage = "Tidak ada port lokal yang tersedia."
+                    }
+                }
+                return@launch
+            }
+            val accepted = synchronized(serverLock) {
+                if (disposed) {
+                    false
+                } else {
+                    activeServer = started
+                    true
+                }
+            }
+            if (!accepted) {
+                runCatching { started.stop() }
+                return@launch
+            }
+            val url = "http://$ip:${started.listeningPort}"
+            val generatedBitmap = runCatching { QrCodeGenerator.generate(url, 420, margin = 2) }.getOrNull()
+            withContext(Dispatchers.Main.immediate) {
+                if (!disposed) {
+                    serverUrl = url
+                    qrBitmap = generatedBitmap
+                }
             }
         }
         onDispose {
-            runCatching { activeServer?.stop() }
+            val toStop = synchronized(serverLock) {
+                disposed = true
+                val current = activeServer
+                activeServer = null
+                current
+            }
+            startJob.cancel()
+            if (toStop != null) {
+                coroutineScope.launch(Dispatchers.IO) {
+                    runCatching { toStop.stop() }
+                }
+            }
         }
     }
 

@@ -10,6 +10,26 @@ object OledPauseDimmerPolicy {
     const val DEFAULT_TRIGGER_DELAY_MS = 90_000L
     const val DIMMER_OVERLAY_ALPHA = 0.90f
 
+    /**
+     * Allocation-free 5-bit mask used by Flow.distinctUntilChanged() instead of
+     * constructing a boxed List<Boolean> on every PlayerUiState emission.
+     */
+    fun oledDimmerGuardMask(
+        enabled: Boolean,
+        isPlaying: Boolean,
+        isBuffering: Boolean,
+        hasError: Boolean,
+        hasBlockingModalOpen: Boolean,
+    ): Int {
+        var mask = 0
+        if (enabled) mask = mask or (1 shl 0)
+        if (isPlaying) mask = mask or (1 shl 1)
+        if (isBuffering) mask = mask or (1 shl 2)
+        if (hasError) mask = mask or (1 shl 3)
+        if (hasBlockingModalOpen) mask = mask or (1 shl 4)
+        return mask
+    }
+
     fun shouldArmDimmer(
         enabled: Boolean,
         isPlaying: Boolean,

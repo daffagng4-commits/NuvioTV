@@ -383,12 +383,12 @@ class PlayerRuntimeController(
         scope.launch {
             _uiState
                 .map {
-                    listOf(
-                        it.oledPauseDimmerEnabled,
-                        it.isPlaying,
-                        it.isBuffering,
-                        it.error != null,
-                        hasBlockingModalForOledDimmer(it),
+                    OledPauseDimmerPolicy.oledDimmerGuardMask(
+                        enabled = it.oledPauseDimmerEnabled,
+                        isPlaying = it.isPlaying,
+                        isBuffering = it.isBuffering,
+                        hasError = it.error != null,
+                        hasBlockingModalOpen = hasBlockingModalForOledDimmer(it),
                     )
                 }
                 .distinctUntilChanged()

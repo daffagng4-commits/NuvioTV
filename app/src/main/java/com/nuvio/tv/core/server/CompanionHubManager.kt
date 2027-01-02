@@ -15,10 +15,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,44 +54,79 @@ class CompanionHubManager @Inject constructor(
     okHttpClient: OkHttpClient,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serverLock = Any()
     private val badgeClient = okHttpClient.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    @Volatile
+    private var activityForeground: Boolean = false
     private var server: CompanionHubServer? = null
 
     private val _runtimeState = MutableStateFlow(buildState(isRunning = false, ip = null, port = CompanionHubServer.DEFAULT_START_PORT, error = null))
     val runtimeState: StateFlow<CompanionHubRuntimeState> = _runtimeState.asStateFlow()
 
     fun onActivityStart() {
-        if (!authStore.hubEnabled.value) {
-            stopServerInternal()
-            _runtimeState.value = buildState(isRunning = false, ip = DeviceIpAddress.get(context), port = CompanionHubServer.DEFAULT_START_PORT, error = null)
-            return
+        activityForeground = true
+        ioScope.launch {
+            synchronized(serverLock) {
+                if (!activityForeground) return@launch
+                if (!authStore.hubEnabled.value) {
+                    stopServerInternal()
+                    _runtimeState.value = buildState(
+                        isRunning = false,
+                        ip = DeviceIpAddress.get(context),
+                        port = CompanionHubServer.DEFAULT_START_PORT,
+                        error = null,
+                    )
+                    return@launch
+                }
+                startServerInternal()
+            }
         }
-        startServerInternal()
     }
 
     fun onActivityStop() {
-        stopServerInternal()
-        _runtimeState.value = buildState(isRunning = false, ip = null, port = CompanionHubServer.DEFAULT_START_PORT, error = null)
+        activityForeground = false
+        ioScope.launch {
+            synchronized(serverLock) {
+                if (activityForeground) return@launch
+                stopServerInternal()
+                _runtimeState.value = buildState(
+                    isRunning = false,
+                    ip = null,
+                    port = CompanionHubServer.DEFAULT_START_PORT,
+                    error = null,
+                )
+            }
+        }
     }
 
     fun setHubEnabled(enabled: Boolean) {
         authStore.setHubEnabled(enabled)
-        if (enabled) {
-            startServerInternal()
-        } else {
-            stopServerInternal()
-            _runtimeState.value = buildState(isRunning = false, ip = DeviceIpAddress.get(context), port = CompanionHubServer.DEFAULT_START_PORT, error = null)
+        ioScope.launch {
+            synchronized(serverLock) {
+                if (enabled && activityForeground) {
+                    startServerInternal()
+                } else {
+                    stopServerInternal()
+                    _runtimeState.value = buildState(
+                        isRunning = false,
+                        ip = if (activityForeground) DeviceIpAddress.get(context) else null,
+                        port = CompanionHubServer.DEFAULT_START_PORT,
+                        error = null,
+                    )
+                }
+            }
         }
     }
 
     fun regeneratePin() {
         authStore.regeneratePin()
-        val active = server
-        val ip = _runtimeState.value.ipAddress ?: DeviceIpAddress.get(context)
+        val active = synchronized(serverLock) { server }
+        val ip = _runtimeState.value.ipAddress
         _runtimeState.value = buildState(
             isRunning = active != null,
             ip = ip,
@@ -98,8 +137,8 @@ class CompanionHubManager @Inject constructor(
 
     fun revokeAllDevices() {
         authStore.revokeAllDevices()
-        val active = server
-        val ip = _runtimeState.value.ipAddress ?: DeviceIpAddress.get(context)
+        val active = synchronized(serverLock) { server }
+        val ip = _runtimeState.value.ipAddress
         _runtimeState.value = buildState(
             isRunning = active != null,
             ip = ip,

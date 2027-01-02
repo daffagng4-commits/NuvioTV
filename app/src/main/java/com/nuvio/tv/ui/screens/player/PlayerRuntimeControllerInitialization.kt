@@ -1458,6 +1458,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 if (!hasRenderedFirstFrame) recordPlayedRelease()
                                 tunneledFirstFrameAssumed = !hasRenderedFirstFrame
                                 hasRenderedFirstFrame = true
+                                evaluateOledPauseDimmerState()
                             }
                             when (val action = readyTransition.action) {
                                 is PlayerStartupPlaybackPolicy.ReadyAction.TunneledFirstReady -> {
@@ -1625,6 +1626,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     override fun onRenderedFirstFrame() {
                         val isFirstFrame = !hasRenderedFirstFrame  // capture BEFORE flipping
                         hasRenderedFirstFrame = true
+                        evaluateOledPauseDimmerState()
                         iptvReconnectAttempts = 0
                         droppedFrameWatchdogTracker.onPlaybackStartedOrSeeked(SystemClock.elapsedRealtime())
                         if (isFirstFrame) recordPlayedRelease()

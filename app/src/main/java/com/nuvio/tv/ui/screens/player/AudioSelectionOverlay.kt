@@ -69,6 +69,11 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
+private val QUICK_VOLUME_BOOST_DB_PRESETS: List<Int> =
+    listOf(0, 3, 6, 9)
+        .map { it.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB) }
+        .distinct()
+
 @Composable
 internal fun AudioSelectionOverlay(
     visible: Boolean,
@@ -676,13 +681,12 @@ private fun AudioControlsContent(
             }
 
             if (isAmplificationAvailable) {
-                val quickBoostPresets = listOf(0, 3, 6, 9).map { it.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB) }.distinct()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    quickBoostPresets.forEachIndexed { index, presetDb ->
+                    QUICK_VOLUME_BOOST_DB_PRESETS.forEachIndexed { index, presetDb ->
                         val isPresetActive = currentDb == presetDb
                         Card(
                             onClick = {

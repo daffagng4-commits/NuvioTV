@@ -95,6 +95,11 @@ fun IptvLiveScreen(
     )
     val channelFocusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
 
+    LaunchedEffect(uiState.filteredChannels) {
+        val validIds = uiState.filteredChannels.mapTo(HashSet()) { it.streamId }
+        channelFocusRequesters.keys.retainAll(validIds)
+    }
+
     LaunchedEffect(Unit) {
         viewModel.onScreenResumedFromPlayer()
     }
