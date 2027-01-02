@@ -115,6 +115,9 @@ jobs:
             --tests "com.nuvio.tv.data.repository.ImdbEpisodeRatings*" \
             --tests "com.nuvio.tv.data.repository.IntroDb*" \
             --tests "com.nuvio.tv.core.server.TmdbKeyConfigServerTest" \
+            --tests "com.nuvio.tv.core.tmdb.TmdbMetadataServiceTest" \
+            --tests "com.nuvio.tv.core.audit.MiBoxAuditHardeningTest" \
+            --tests "com.nuvio.tv.ui.screens.stream.StreamQuickFilterTest" \
             --tests "com.nuvio.tv.core.server.TranslateKeyConfigServerTest" \
             --tests "com.nuvio.tv.core.server.PhoneSearchConfigServerTest" \
             --tests "com.nuvio.tv.core.server.LocalBackupSerializerTest" \
