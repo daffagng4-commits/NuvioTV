@@ -390,6 +390,9 @@ data class PlayerSettings(
     val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL,
     val easyModeEnabled: Boolean = false,
     val confirmBackToExitEnabled: Boolean = true,
+    val scheduledNightModeEnabled: Boolean = false,
+    val scheduledNightModeStartHour: Int = 22,
+    val scheduledNightModeEndHour: Int = 6,
     val streamAutoPlaySource: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
     val streamAutoPlaySelectedAddons: Set<String> = emptySet(),
     val streamAutoPlaySelectedPlugins: Set<String> = emptySet(),
@@ -744,6 +747,9 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlayModeKey = stringPreferencesKey("stream_auto_play_mode")
     private val easyModeEnabledKey = booleanPreferencesKey("easy_mode_enabled")
     private val confirmBackToExitEnabledKey = booleanPreferencesKey("confirm_back_to_exit_enabled")
+    private val scheduledNightModeEnabledKey = booleanPreferencesKey("scheduled_night_mode_enabled")
+    private val scheduledNightModeStartHourKey = intPreferencesKey("scheduled_night_mode_start_hour")
+    private val scheduledNightModeEndHourKey = intPreferencesKey("scheduled_night_mode_end_hour")
     private val streamAutoPlaySourceKey = stringPreferencesKey("stream_auto_play_source")
     private val streamAutoPlaySelectedAddonsKey = stringSetPreferencesKey("stream_auto_play_selected_addons")
     private val streamAutoPlaySelectedPluginsKey = stringSetPreferencesKey("stream_auto_play_selected_plugins")
@@ -1169,6 +1175,9 @@ class PlayerSettingsDataStore @Inject constructor(
                 } ?: StreamAutoPlayMode.MANUAL,
                 easyModeEnabled = prefs[easyModeEnabledKey] ?: false,
                 confirmBackToExitEnabled = prefs[confirmBackToExitEnabledKey] ?: true,
+                scheduledNightModeEnabled = prefs[scheduledNightModeEnabledKey] ?: false,
+                scheduledNightModeStartHour = (prefs[scheduledNightModeStartHourKey] ?: 22).coerceIn(0, 23),
+                scheduledNightModeEndHour = (prefs[scheduledNightModeEndHourKey] ?: 6).coerceIn(0, 23),
                 streamAutoPlaySource = prefs[streamAutoPlaySourceKey]?.let {
                     runCatching { StreamAutoPlaySource.valueOf(it) }.getOrDefault(StreamAutoPlaySource.ALL_SOURCES)
                 } ?: StreamAutoPlaySource.ALL_SOURCES,
@@ -1582,6 +1591,24 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setConfirmBackToExitEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[confirmBackToExitEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setScheduledNightModeEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[scheduledNightModeEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setScheduledNightModeStartHour(hour: Int) {
+        store().edit { prefs ->
+            prefs[scheduledNightModeStartHourKey] = hour.coerceIn(0, 23)
+        }
+    }
+
+    suspend fun setScheduledNightModeEndHour(hour: Int) {
+        store().edit { prefs ->
+            prefs[scheduledNightModeEndHourKey] = hour.coerceIn(0, 23)
         }
     }
 

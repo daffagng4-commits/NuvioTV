@@ -149,6 +149,18 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setConfirmBackToExitEnabled(enabled)
     }
 
+    suspend fun setScheduledNightModeEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setScheduledNightModeEnabled(enabled)
+    }
+
+    suspend fun setScheduledNightModeStartHour(hour: Int) {
+        playerSettingsDataStore.setScheduledNightModeStartHour(hour)
+    }
+
+    suspend fun setScheduledNightModeEndHour(hour: Int) {
+        playerSettingsDataStore.setScheduledNightModeEndHour(hour)
+    }
+
     suspend fun setExternalPlayerForwardSubtitles(enabled: Boolean) {
         playerSettingsDataStore.setExternalPlayerForwardSubtitles(enabled)
     }

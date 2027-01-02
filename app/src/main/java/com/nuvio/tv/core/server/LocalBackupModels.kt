@@ -39,6 +39,13 @@ data class PlayerBackupSection(
     val audioSyncSamplingMode: String? = null,
     val autoFailoverStreamEnabled: Boolean? = null,
     val easyModeEnabled: Boolean? = null,
+    val subtitleAutoTranslateEnabled: Boolean? = null,
+    val audioNightMode: String? = null,
+    val audioCenterMixLevelDb: Int? = null,
+    val scheduledNightModeEnabled: Boolean? = null,
+    val scheduledNightModeStartHour: Int? = null,
+    val scheduledNightModeEndHour: Int? = null,
+    val confirmBackToExitEnabled: Boolean? = null,
 )
 
 data class LayoutThemeBackupSection(
@@ -52,6 +59,10 @@ data class LayoutThemeBackupSection(
     val modernLandscapePostersEnabled: Boolean? = null,
     val continueWatchingEnabled: Boolean? = null,
     val posterLabelsEnabled: Boolean? = null,
+    val rgb565Enabled: Boolean? = null,
+    val hardwareBitmapsEnabled: Boolean? = null,
+    val memoryOnlyVerticalScroll: Boolean? = null,
+    val modernSidebarBlurEnabled: Boolean? = null,
 )
 
 data class LocalBackupSummary(

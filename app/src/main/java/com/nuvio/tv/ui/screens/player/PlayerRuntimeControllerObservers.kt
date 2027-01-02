@@ -330,7 +330,8 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                 settings.persistAudioAmplification -> settings.audioAmplificationDb
                 else -> currentState.audioAmplificationDb
             }
-            val resolvedCenterMixLevelDb = when {
+            val currentHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val baseCenterMixDb = when {
                 !hasInitializedCenterMixForSession -> {
                     hasInitializedCenterMixForSession = true
                     if (settings.persistAudioAmplification) {
@@ -342,6 +343,14 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                 settings.persistAudioAmplification -> settings.centerMixLevelDb
                 else -> currentState.centerMixLevelDb
             }
+            val (effectiveNightMode, resolvedCenterMixLevelDb) = ScheduledNightModePolicy.resolveEffectiveAudioPreset(
+                userNightMode = settings.nightMode,
+                userCenterMixDb = baseCenterMixDb,
+                scheduledEnabled = settings.scheduledNightModeEnabled,
+                startHour = settings.scheduledNightModeStartHour,
+                endHour = settings.scheduledNightModeEndHour,
+                currentHour = currentHour,
+            )
 
             _uiState.update { state ->
                 val shouldShowOverlay = when {
@@ -400,8 +409,8 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             if (resolvedCenterMixLevelDb != currentState.centerMixLevelDb) {
                 applyCenterMixLevel(resolvedCenterMixLevelDb)
             }
-            if (settings.nightMode != currentState.nightMode) {
-                applyNightMode(settings.nightMode)
+            if (effectiveNightMode != currentState.nightMode) {
+                applyNightMode(effectiveNightMode)
             }
 
             if (settings.rememberAudioDelayPerDevice && !wasRememberingAudioDelayPerDevice) {

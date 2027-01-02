@@ -3778,4 +3778,11 @@
     <string name="player_loading_trying_backup">Trying backup source…</string>
     <string name="player_loading_resuming_position">Resuming at previous position…</string>
     <string name="player_loading_reloading_short_error">Source returned short error clip, trying backup…</string>
+    <string name="audio_scheduled_night_mode_title">Scheduled Night Mode</string>
+    <string name="audio_scheduled_night_mode_sub">Automatically enable Night Mode audio during the configured night window</string>
+    <string name="audio_scheduled_night_mode_start">Night Mode Start Hour</string>
+    <string name="audio_scheduled_night_mode_end">Night Mode End Hour</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_movies">Movies</string>
+    <string name="search_filter_series">Series</string>
 </resources>

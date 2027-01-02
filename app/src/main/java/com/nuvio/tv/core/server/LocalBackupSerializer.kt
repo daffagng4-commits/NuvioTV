@@ -35,6 +35,7 @@ object LocalBackupSerializer {
     val ALLOWED_HOME_LAYOUTS: Set<String> = HomeLayout.entries.map { it.name }.toSet()
     val ALLOWED_APP_FONTS: Set<String> = AppFont.entries.map { it.name }.toSet()
     val ALLOWED_AUTOSYNC_TOLERANCES: Set<Int> = setOf(0, 100, 200, 300, 400, 500)
+    val ALLOWED_NIGHT_MODES: Set<String> = setOf("OFF", "LIGHT", "MEDIUM", "STRONG")
 
     fun sanitizeForExport(payload: LocalBackupPayload): LocalBackupPayload {
         val cleanAddons = payload.addons?.let { section ->
@@ -70,6 +71,13 @@ object LocalBackupSerializer {
                 audioSyncSamplingMode = section.audioSyncSamplingMode?.takeIf { it in ALLOWED_SAMPLING_MODES },
                 autoFailoverStreamEnabled = section.autoFailoverStreamEnabled,
                 easyModeEnabled = section.easyModeEnabled,
+                subtitleAutoTranslateEnabled = section.subtitleAutoTranslateEnabled,
+                audioNightMode = section.audioNightMode?.takeIf { it in ALLOWED_NIGHT_MODES },
+                audioCenterMixLevelDb = section.audioCenterMixLevelDb?.coerceIn(-12, 12),
+                scheduledNightModeEnabled = section.scheduledNightModeEnabled,
+                scheduledNightModeStartHour = section.scheduledNightModeStartHour?.coerceIn(0, 23),
+                scheduledNightModeEndHour = section.scheduledNightModeEndHour?.coerceIn(0, 23),
+                confirmBackToExitEnabled = section.confirmBackToExitEnabled,
             )
         }
 
@@ -85,6 +93,10 @@ object LocalBackupSerializer {
                 modernLandscapePostersEnabled = section.modernLandscapePostersEnabled,
                 continueWatchingEnabled = section.continueWatchingEnabled,
                 posterLabelsEnabled = section.posterLabelsEnabled,
+                rgb565Enabled = section.rgb565Enabled,
+                hardwareBitmapsEnabled = section.hardwareBitmapsEnabled,
+                memoryOnlyVerticalScroll = section.memoryOnlyVerticalScroll,
+                modernSidebarBlurEnabled = section.modernSidebarBlurEnabled,
             )
         }
 
@@ -205,6 +217,21 @@ object LocalBackupSerializer {
             if (section.autoSyncToleranceMs != null && section.autoSyncToleranceMs !in ALLOWED_AUTOSYNC_TOLERANCES) {
                 return LocalBackupValidationResult.Invalid(
                     "Toleransi AutoSync tidak valid: ${section.autoSyncToleranceMs}"
+                )
+            }
+            if (section.audioNightMode != null && section.audioNightMode !in ALLOWED_NIGHT_MODES) {
+                return LocalBackupValidationResult.Invalid(
+                    "Mode malam audio tidak valid: ${section.audioNightMode}"
+                )
+            }
+            if (section.scheduledNightModeStartHour != null && section.scheduledNightModeStartHour !in 0..23) {
+                return LocalBackupValidationResult.Invalid(
+                    "Jam mulai Night Mode terjadwal harus 0..23."
+                )
+            }
+            if (section.scheduledNightModeEndHour != null && section.scheduledNightModeEndHour !in 0..23) {
+                return LocalBackupValidationResult.Invalid(
+                    "Jam selesai Night Mode terjadwal harus 0..23."
                 )
             }
             section

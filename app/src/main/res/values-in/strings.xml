@@ -3571,5 +3571,12 @@
     <string name="player_loading_trying_backup">Mencoba sumber cadangan…</string>
     <string name="player_loading_resuming_position">Melanjutkan di posisi terakhir…</string>
     <string name="player_loading_reloading_short_error">Sumber mengirim video error pendek, mencoba cadangan…</string>
+    <string name="audio_scheduled_night_mode_title">Jadwal Mode Malam Otomatis</string>
+    <string name="audio_scheduled_night_mode_sub">Aktifkan audio Mode Malam secara otomatis pada rentang jam malam</string>
+    <string name="audio_scheduled_night_mode_start">Jam Mulai Mode Malam</string>
+    <string name="audio_scheduled_night_mode_end">Jam Selesai Mode Malam</string>
+    <string name="search_filter_all">Semua</string>
+    <string name="search_filter_movies">Film</string>
+    <string name="search_filter_series">Series</string>
 
 </resources>

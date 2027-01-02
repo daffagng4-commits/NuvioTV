@@ -39,6 +39,13 @@ class LocalBackupSerializerTest {
             audioSyncSamplingMode = "LOW",
             autoFailoverStreamEnabled = false,
             easyModeEnabled = true,
+            subtitleAutoTranslateEnabled = true,
+            audioNightMode = "LIGHT",
+            audioCenterMixLevelDb = 4,
+            scheduledNightModeEnabled = true,
+            scheduledNightModeStartHour = 22,
+            scheduledNightModeEndHour = 6,
+            confirmBackToExitEnabled = true,
         ),
         layoutAndTheme = LayoutThemeBackupSection(
             homeLayout = "MODERN",
@@ -51,6 +58,10 @@ class LocalBackupSerializerTest {
             modernLandscapePostersEnabled = false,
             continueWatchingEnabled = true,
             posterLabelsEnabled = true,
+            rgb565Enabled = true,
+            hardwareBitmapsEnabled = false,
+            memoryOnlyVerticalScroll = true,
+            modernSidebarBlurEnabled = false,
         ),
     )
 
@@ -67,7 +78,7 @@ class LocalBackupSerializerTest {
         val forbidden = listOf(
             "token", "secret", "password", "trakt", "simkl",
             "mdblist", "debrid", "supabase", "entitlement", "apikey", "gemini",
-            "tmdb", "tmdb_api_key", fakeTmdbKey.lowercase(),
+            "tmdb", "tmdb_api_key", "xtream", fakeTmdbKey.lowercase(),
         )
         for (term in forbidden) {
             assertFalse("Backup JSON must not leak '$term'", lower.contains(term))
@@ -84,6 +95,17 @@ class LocalBackupSerializerTest {
         assertEquals("LOW", valid.payload.player?.audioSyncSamplingMode)
         assertEquals(false, valid.payload.player?.autoFailoverStreamEnabled)
         assertEquals(true, valid.payload.player?.easyModeEnabled)
+        assertEquals(true, valid.payload.player?.subtitleAutoTranslateEnabled)
+        assertEquals("LIGHT", valid.payload.player?.audioNightMode)
+        assertEquals(4, valid.payload.player?.audioCenterMixLevelDb)
+        assertEquals(true, valid.payload.player?.scheduledNightModeEnabled)
+        assertEquals(22, valid.payload.player?.scheduledNightModeStartHour)
+        assertEquals(6, valid.payload.player?.scheduledNightModeEndHour)
+        assertEquals(true, valid.payload.player?.confirmBackToExitEnabled)
+        assertEquals(true, valid.payload.layoutAndTheme?.rgb565Enabled)
+        assertEquals(false, valid.payload.layoutAndTheme?.hardwareBitmapsEnabled)
+        assertEquals(true, valid.payload.layoutAndTheme?.memoryOnlyVerticalScroll)
+        assertEquals(false, valid.payload.layoutAndTheme?.modernSidebarBlurEnabled)
         assertEquals("WHITE", valid.payload.layoutAndTheme?.appTheme)
     }
 

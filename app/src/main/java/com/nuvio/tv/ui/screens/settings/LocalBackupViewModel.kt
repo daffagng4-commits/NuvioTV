@@ -15,17 +15,21 @@ import com.nuvio.tv.core.server.LocalBackupSerializer
 import com.nuvio.tv.core.server.PendingRestoreRequest
 import com.nuvio.tv.core.server.PlayerBackupSection
 import com.nuvio.tv.data.local.AddonPreferences
+import com.nuvio.tv.data.local.ImagePerformancePreferences
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import com.nuvio.tv.data.local.ThemeDataStore
 import com.nuvio.tv.domain.model.AppFont
 import com.nuvio.tv.domain.model.AppTheme
 import com.nuvio.tv.domain.model.HomeLayout
+import com.nuvio.tv.domain.model.SidebarGlass
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSamplingMode
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncSettings
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
+import com.nuvio.tv.ui.screens.player.subtranslate.SubtitleTranslateSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.text.SimpleDateFormat
@@ -58,6 +62,7 @@ class LocalBackupViewModel @Inject constructor(
     private val playerSettingsDataStore: PlayerSettingsDataStore,
     private val themeDataStore: ThemeDataStore,
     private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
+    private val imagePerformancePreferences: ImagePerformancePreferences,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(LocalBackupUiState())
     val uiState: StateFlow<LocalBackupUiState> = _uiState.asStateFlow()
@@ -171,6 +176,9 @@ class LocalBackupViewModel @Inject constructor(
         val modernLandscape = layoutPreferenceDataStore.modernLandscapePostersEnabled.first()
         val continueWatching = layoutPreferenceDataStore.continueWatchingEnabled.first()
         val posterLabels = layoutPreferenceDataStore.posterLabelsEnabled.first()
+        val memoryOnlyVerticalScroll = layoutPreferenceDataStore.memoryOnlyVerticalScroll.first()
+        val modernSidebarBlurEnabled = layoutPreferenceDataStore.modernSidebarGlass.first() != SidebarGlass.NONE
+        SubtitleTranslateSettings.ensureLoaded(context)
 
         val utcFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
@@ -203,6 +211,13 @@ class LocalBackupViewModel @Inject constructor(
                 audioSyncSamplingMode = AudioSyncSettings.samplingMode.value.name,
                 autoFailoverStreamEnabled = null,
                 easyModeEnabled = player.easyModeEnabled,
+                subtitleAutoTranslateEnabled = SubtitleTranslateSettings.autoTranslateEnabled.value,
+                audioNightMode = player.nightMode.name,
+                audioCenterMixLevelDb = player.centerMixLevelDb,
+                scheduledNightModeEnabled = player.scheduledNightModeEnabled,
+                scheduledNightModeStartHour = player.scheduledNightModeStartHour,
+                scheduledNightModeEndHour = player.scheduledNightModeEndHour,
+                confirmBackToExitEnabled = player.confirmBackToExitEnabled,
             ),
             layoutAndTheme = LayoutThemeBackupSection(
                 homeLayout = homeLayout.name,
@@ -215,6 +230,10 @@ class LocalBackupViewModel @Inject constructor(
                 modernLandscapePostersEnabled = modernLandscape,
                 continueWatchingEnabled = continueWatching,
                 posterLabelsEnabled = posterLabels,
+                rgb565Enabled = imagePerformancePreferences.rgb565Enabled,
+                hardwareBitmapsEnabled = imagePerformancePreferences.hardwareBitmapsEnabled,
+                memoryOnlyVerticalScroll = memoryOnlyVerticalScroll,
+                modernSidebarBlurEnabled = modernSidebarBlurEnabled,
             ),
         )
         LocalBackupSerializer.encode(payload)
@@ -262,6 +281,29 @@ class LocalBackupViewModel @Inject constructor(
             player.easyModeEnabled?.let {
                 playerSettingsDataStore.setEasyModeEnabled(it)
             }
+            player.subtitleAutoTranslateEnabled?.let {
+                SubtitleTranslateSettings.setAutoTranslateEnabled(context, it)
+            }
+            player.audioNightMode?.let { modeName ->
+                NightMode.entries.firstOrNull { it.name == modeName }?.let {
+                    playerSettingsDataStore.setNightMode(it)
+                }
+            }
+            player.audioCenterMixLevelDb?.let {
+                playerSettingsDataStore.setCenterMixLevelDb(it)
+            }
+            player.scheduledNightModeEnabled?.let {
+                playerSettingsDataStore.setScheduledNightModeEnabled(it)
+            }
+            player.scheduledNightModeStartHour?.let {
+                playerSettingsDataStore.setScheduledNightModeStartHour(it)
+            }
+            player.scheduledNightModeEndHour?.let {
+                playerSettingsDataStore.setScheduledNightModeEndHour(it)
+            }
+            player.confirmBackToExitEnabled?.let {
+                playerSettingsDataStore.setConfirmBackToExitEnabled(it)
+            }
         }
 
         payload.layoutAndTheme?.let { layout ->
@@ -289,6 +331,14 @@ class LocalBackupViewModel @Inject constructor(
             layout.modernLandscapePostersEnabled?.let { layoutPreferenceDataStore.setModernLandscapePostersEnabled(it) }
             layout.continueWatchingEnabled?.let { layoutPreferenceDataStore.setContinueWatchingEnabled(it) }
             layout.posterLabelsEnabled?.let { layoutPreferenceDataStore.setPosterLabelsEnabled(it) }
+            layout.rgb565Enabled?.let { imagePerformancePreferences.setRgb565Enabled(it) }
+            layout.hardwareBitmapsEnabled?.let { imagePerformancePreferences.setHardwareBitmapsEnabled(it) }
+            layout.memoryOnlyVerticalScroll?.let { layoutPreferenceDataStore.setMemoryOnlyVerticalScroll(it) }
+            layout.modernSidebarBlurEnabled?.let { blurEnabled ->
+                layoutPreferenceDataStore.setModernSidebarGlass(
+                    if (blurEnabled) SidebarGlass.DARK else SidebarGlass.NONE,
+                )
+            }
         }
     }
 

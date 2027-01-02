@@ -270,7 +270,11 @@ class SearchViewModel @Inject constructor(
     fun onEvent(event: SearchEvent) {
         when (event) {
             is SearchEvent.QueryChanged -> onQueryChanged(event.query)
-            SearchEvent.ClearQuery -> onQueryChanged("")
+            SearchEvent.ClearQuery -> {
+                _uiState.update { it.copy(selectedTypeFilter = SearchTypeFilter.ALL) }
+                onQueryChanged("")
+            }
+            is SearchEvent.SelectTypeFilter -> _uiState.update { it.copy(selectedTypeFilter = event.filter) }
             SearchEvent.SubmitSearch -> submitSearch()
             SearchEvent.RememberSearchFromTextInput -> rememberSearchFromTextInput()
             SearchEvent.ClearRecentSearches -> clearRecentSearches()

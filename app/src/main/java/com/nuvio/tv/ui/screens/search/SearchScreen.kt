@@ -377,8 +377,11 @@ fun SearchScreen(
     }
     // Stable list of non-empty catalog rows — mirrors ClassicHomeContent's
     // visibleHomeRows pattern so the LazyColumn receives a remember'd list.
-    val visibleCatalogRows = remember(uiState.catalogRows) {
-        uiState.catalogRows.filter { it.items.isNotEmpty() }
+    val visibleCatalogRows = remember(uiState.catalogRows, uiState.selectedTypeFilter) {
+        filterSearchCatalogRows(
+            rows = uiState.catalogRows.filter { it.items.isNotEmpty() },
+            filter = uiState.selectedTypeFilter,
+        )
     }
     LaunchedEffect(visibleRowKeys) {
         searchRowStates.keys.retainAll(visibleRowKeys)
@@ -857,6 +860,36 @@ fun SearchScreen(
                     }
 
                     else -> {
+                        if (uiState.catalogRows.any { it.items.isNotEmpty() }) {
+                            item(key = "search_type_filter_chips") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = NuvioTheme.spacing.xxxl),
+                                    horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    listOf(
+                                        SearchTypeFilter.ALL to R.string.search_filter_all,
+                                        SearchTypeFilter.MOVIES to R.string.search_filter_movies,
+                                        SearchTypeFilter.SERIES to R.string.search_filter_series,
+                                    ).forEach { (filter, labelRes) ->
+                                        val isSelected = uiState.selectedTypeFilter == filter
+                                        Button(
+                                            onClick = { viewModel.onEvent(SearchEvent.SelectTypeFilter(filter)) },
+                                            colors = ButtonDefaults.colors(
+                                                containerColor = if (isSelected) NuvioTheme.colors.Secondary else NuvioTheme.colors.BackgroundCard,
+                                                focusedContainerColor = Color.White,
+                                                contentColor = if (isSelected) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextPrimary,
+                                                focusedContentColor = Color.Black,
+                                            ),
+                                        ) {
+                                            Text(text = stringResource(labelRes))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         itemsIndexed(
                             items = visibleCatalogRows,
                             key = { index, item ->

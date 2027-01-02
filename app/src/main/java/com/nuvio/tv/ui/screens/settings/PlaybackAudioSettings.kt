@@ -64,6 +64,29 @@ internal fun PlaybackAudioSection(
             enabled = enabled,
             onClick = { onOpenDialog(PlaybackDialog.AUDIO_SOUND_PRESET) }
         )
+        SettingsToggleRow(
+            title = stringResource(R.string.audio_scheduled_night_mode_title),
+            subtitle = stringResource(R.string.audio_scheduled_night_mode_sub),
+            checked = settings.scheduledNightModeEnabled,
+            onToggle = { onUpdate { setScheduledNightModeEnabled(!settings.scheduledNightModeEnabled) } },
+            enabled = enabled
+        )
+        if (settings.scheduledNightModeEnabled) {
+            SettingsActionRow(
+                title = stringResource(R.string.audio_scheduled_night_mode_start),
+                subtitle = null,
+                value = String.format(java.util.Locale.US, "%02d:00", settings.scheduledNightModeStartHour),
+                enabled = enabled,
+                onClick = { onOpenDialog(PlaybackDialog.SCHEDULED_NIGHT_MODE_START) }
+            )
+            SettingsActionRow(
+                title = stringResource(R.string.audio_scheduled_night_mode_end),
+                subtitle = null,
+                value = String.format(java.util.Locale.US, "%02d:00", settings.scheduledNightModeEndHour),
+                enabled = enabled,
+                onClick = { onOpenDialog(PlaybackDialog.SCHEDULED_NIGHT_MODE_END) }
+            )
+        }
     }
 
     SettingsToggleRow(
@@ -243,6 +266,34 @@ internal fun AudioSettingsDialogs(
                 onDismiss()
             },
             onDismiss = onDismiss
+        )
+        PlaybackDialog.SCHEDULED_NIGHT_MODE_START -> SettingsSingleChoiceDialog(
+            title = stringResource(R.string.audio_scheduled_night_mode_start),
+            options = (0..23).map { hour ->
+                SettingsPickerOption(hour, String.format(java.util.Locale.US, "%02d:00", hour))
+            },
+            selectedValue = settings.scheduledNightModeStartHour,
+            onOptionSelected = { hour ->
+                onUpdate { setScheduledNightModeStartHour(hour) }
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+            width = 360.dp,
+            maxHeight = 360.dp
+        )
+        PlaybackDialog.SCHEDULED_NIGHT_MODE_END -> SettingsSingleChoiceDialog(
+            title = stringResource(R.string.audio_scheduled_night_mode_end),
+            options = (0..23).map { hour ->
+                SettingsPickerOption(hour, String.format(java.util.Locale.US, "%02d:00", hour))
+            },
+            selectedValue = settings.scheduledNightModeEndHour,
+            onOptionSelected = { hour ->
+                onUpdate { setScheduledNightModeEndHour(hour) }
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+            width = 360.dp,
+            maxHeight = 360.dp
         )
         PlaybackDialog.AUDIO_SOUND_PRESET -> {
             val activePreset = AudioSoundPreset.matchingPreset(settings.nightMode, settings.centerMixLevelDb)
