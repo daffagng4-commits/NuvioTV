@@ -1,8 +1,11 @@
 package com.nuvio.tv.ui.screens.player
 
+import android.content.Context
 import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.iptv.XtreamAccountStore
+import com.nuvio.tv.core.iptv.XtreamChannelPreferencesStore
+import com.nuvio.tv.core.iptv.XtreamLiveChannel
 import com.nuvio.tv.core.iptv.XtreamUrlBuilder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -57,34 +60,69 @@ internal fun PlayerRuntimeController.tryIptvLiveAutoReconnect(redactedError: Str
     return true
 }
 
-internal fun PlayerRuntimeController.zapIptvChannel(forward: Boolean) {
-    if (!isIptvLivePlayback()) return
-    val nextChannel = IptvLiveSessionHolder.step(if (forward) 1 else -1) ?: return
+internal fun PlayerRuntimeController.applyIptvChannelSwitch(channel: XtreamLiveChannel) {
     val credentials = XtreamAccountStore.readCredentials(context) ?: return
     val nextUrl = runCatching {
-        XtreamUrlBuilder.buildLiveStreamUrl(credentials, nextChannel.streamId)
+        XtreamUrlBuilder.buildLiveStreamUrl(credentials, channel.streamId)
     }.getOrNull() ?: return
 
+    recordIptvChannelRecentSafe(context, channel)
     resetIptvReconnectState()
     currentStreamUrl = nextUrl
     currentStreamMimeType = IptvLiveStartupPolicy.resolveZeroProbeMimeType(nextUrl)
     _uiState.update {
         it.copy(
-            title = nextChannel.name,
-            contentName = nextChannel.name,
-            currentStreamName = nextChannel.name,
+            title = channel.name,
+            contentName = channel.name,
+            currentStreamName = channel.name,
             currentStreamUrl = nextUrl,
             error = null,
             isBuffering = true,
+            showIptvChannelDrawer = false,
+            currentIptvStreamId = channel.streamId,
             hasIptvChannelZapping = IptvLiveSessionHolder.canZap(),
+            iptvPreviousChannelName = IptvLiveSessionHolder.previousChannel()?.name,
+            hasIptvQuickRecall = IptvLiveSessionHolder.canRecallPrevious(),
             isIptvLiveSession = true,
         )
     }
     setLoadingStatus(
         phase = "iptv_zap",
-        message = context.getString(R.string.player_iptv_switching_channel, nextChannel.name),
+        message = context.getString(R.string.player_iptv_switching_channel, channel.name),
         showOverlay = true,
     )
     releasePlayer(flushPlaybackState = false)
     reinitializeCurrentStream(startPaused = false)
+}
+
+internal fun PlayerRuntimeController.zapIptvChannel(forward: Boolean) {
+    if (!isIptvLivePlayback()) return
+    val nextChannel = IptvLiveSessionHolder.step(if (forward) 1 else -1) ?: return
+    applyIptvChannelSwitch(nextChannel)
+}
+
+internal fun PlayerRuntimeController.switchIptvChannel(
+    channel: XtreamLiveChannel,
+    categoryId: String?,
+    categoryName: String?,
+    channels: List<XtreamLiveChannel>,
+) {
+    if (!isIptvLivePlayback()) return
+    val target = IptvLiveSessionHolder.switchToChannel(
+        channel = channel,
+        updatedChannels = channels,
+        categoryId = categoryId,
+        categoryName = categoryName,
+    )
+    applyIptvChannelSwitch(target)
+}
+
+internal fun PlayerRuntimeController.recallPreviousIptvChannel() {
+    if (!isIptvLivePlayback()) return
+    val target = IptvLiveSessionHolder.recallPrevious() ?: return
+    applyIptvChannelSwitch(target)
+}
+
+private fun recordIptvChannelRecentSafe(context: Context, channel: XtreamLiveChannel) {
+    runCatching { XtreamChannelPreferencesStore.recordRecent(context, channel) }
 }

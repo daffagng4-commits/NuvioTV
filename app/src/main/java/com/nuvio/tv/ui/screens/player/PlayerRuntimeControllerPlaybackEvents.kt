@@ -1846,6 +1846,21 @@ fun PlayerRuntimeController.onEvent(
             seekToChapter(target)
         }
         is PlayerEvent.OnZapIptvChannel -> zapIptvChannel(event.forward)
+        PlayerEvent.OnOpenIptvChannelDrawer -> {
+            if (!isIptvLivePlayback()) return
+            hideControls()
+            _uiState.update { it.copy(showIptvChannelDrawer = true) }
+        }
+        PlayerEvent.OnDismissIptvChannelDrawer -> {
+            _uiState.update { it.copy(showIptvChannelDrawer = false) }
+        }
+        PlayerEvent.OnRecallPreviousIptvChannel -> recallPreviousIptvChannel()
+        is PlayerEvent.OnSelectIptvChannel -> switchIptvChannel(
+            channel = event.channel,
+            categoryId = event.categoryId,
+            categoryName = event.categoryName,
+            channels = event.channels,
+        )
         PlayerEvent.OnShowChaptersPanel -> showChaptersPanel()
         PlayerEvent.OnDismissChaptersPanel -> dismissChaptersPanel()
         is PlayerEvent.OnSelectChapter -> {

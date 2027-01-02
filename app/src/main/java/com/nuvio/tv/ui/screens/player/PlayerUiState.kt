@@ -276,7 +276,11 @@ data class PlayerUiState(
     val hideTorrentStats: Boolean = true,
     val isLive: Boolean = false,
     val isIptvLiveSession: Boolean = false,
-    val hasIptvChannelZapping: Boolean = false
+    val hasIptvChannelZapping: Boolean = false,
+    val showIptvChannelDrawer: Boolean = false,
+    val currentIptvStreamId: Int? = null,
+    val iptvPreviousChannelName: String? = null,
+    val hasIptvQuickRecall: Boolean = false
 ) {
     /** Subtitle style to render with, after applying the HDR override for the current video. */
     val effectiveSubtitleStyle: SubtitleStyleSettings
@@ -381,6 +385,15 @@ sealed class PlayerEvent {
     data class OnSeekTo(val position: Long) : PlayerEvent()
     data class OnSkipChapter(val forward: Boolean) : PlayerEvent()
     data class OnZapIptvChannel(val forward: Boolean) : PlayerEvent()
+    data object OnOpenIptvChannelDrawer : PlayerEvent()
+    data object OnDismissIptvChannelDrawer : PlayerEvent()
+    data object OnRecallPreviousIptvChannel : PlayerEvent()
+    data class OnSelectIptvChannel(
+        val channel: com.nuvio.tv.core.iptv.XtreamLiveChannel,
+        val categoryId: String?,
+        val categoryName: String?,
+        val channels: List<com.nuvio.tv.core.iptv.XtreamLiveChannel>,
+    ) : PlayerEvent()
     data object OnShowChaptersPanel : PlayerEvent()
     data object OnDismissChaptersPanel : PlayerEvent()
     data class OnSelectChapter(val index: Int) : PlayerEvent()

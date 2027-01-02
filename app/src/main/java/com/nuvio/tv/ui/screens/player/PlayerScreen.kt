@@ -76,6 +76,8 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
@@ -402,7 +404,9 @@ fun PlayerScreen(
             dismissStreamInfoOverlay()
             if (hideControlsAfterStreamInfo) {
                 viewModel.hideControls()
-            } else if (uiState.showDroppedFramePrompt) {
+            } else if (uiState.showIptvChannelDrawer) {
+            viewModel.onEvent(PlayerEvent.OnDismissIptvChannelDrawer)
+        } else if (uiState.showDroppedFramePrompt) {
             viewModel.onEvent(PlayerEvent.OnDismissDroppedFramePrompt)
         } else if (uiState.showControls) {
                 restoreStreamInfoFocus = true
@@ -449,6 +453,8 @@ fun PlayerScreen(
             viewModel.onEvent(PlayerEvent.OnDismissSkipIntro)
         } else if (uiState.postPlayMode is PostPlayMode.StillWatching) {
             viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
+        } else if (uiState.showIptvChannelDrawer) {
+            viewModel.onEvent(PlayerEvent.OnDismissIptvChannelDrawer)
         } else if (uiState.showDroppedFramePrompt) {
             viewModel.onEvent(PlayerEvent.OnDismissDroppedFramePrompt)
         } else if (uiState.showControls) {
@@ -940,6 +946,7 @@ fun PlayerScreen(
 
                 // When a side panel or dialog is open, let it handle all keys
                 val panelOrDialogOpen = uiState.showEpisodesPanel || uiState.showSourcesPanel || uiState.showPartyPanel ||
+                        uiState.showIptvChannelDrawer ||
                         uiState.showChaptersPanel ||
                         uiState.showAudioOverlay || uiState.showSubtitleOverlay ||
                         uiState.showSubtitleStylePanel || (uiState.showSpeedDialog || uiState.showDiscTitlesDialog) ||
@@ -950,6 +957,39 @@ fun PlayerScreen(
                         postPlayRecommendationState.isVisible ||
                         uiState.error != null
                 if (panelOrDialogOpen) return@onKeyEvent false
+
+                if (uiState.isIptvLiveSession) {
+                    val iptvAction = IptvLiveRemoteKeyPolicy.resolveKeyEvent(
+                        isIptvLiveSession = true,
+                        canZap = uiState.hasIptvChannelZapping,
+                        controlsVisible = uiState.showControls,
+                        drawerVisible = uiState.showIptvChannelDrawer,
+                        anyOtherOverlayOpen = panelOrDialogOpen,
+                        keyCode = keyEvent.nativeKeyEvent.keyCode,
+                        action = keyEvent.nativeKeyEvent.action,
+                        repeatCount = keyEvent.nativeKeyEvent.repeatCount,
+                    )
+                    when (iptvAction) {
+                        IptvRemoteKeyAction.ZAP_PREVIOUS -> {
+                            viewModel.onEvent(PlayerEvent.OnZapIptvChannel(forward = false))
+                            return@onKeyEvent true
+                        }
+                        IptvRemoteKeyAction.ZAP_NEXT -> {
+                            viewModel.onEvent(PlayerEvent.OnZapIptvChannel(forward = true))
+                            return@onKeyEvent true
+                        }
+                        IptvRemoteKeyAction.OPEN_CHANNEL_DRAWER -> {
+                            viewModel.onEvent(PlayerEvent.OnOpenIptvChannelDrawer)
+                            return@onKeyEvent true
+                        }
+                        IptvRemoteKeyAction.SHOW_CONTROL_BAR -> {
+                            viewModel.onEvent(PlayerEvent.OnToggleControls)
+                            return@onKeyEvent true
+                        }
+                        IptvRemoteKeyAction.CONSUME_NOOP -> return@onKeyEvent true
+                        IptvRemoteKeyAction.PASS_THROUGH -> Unit
+                    }
+                }
 
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
                     when (keyEvent.nativeKeyEvent.keyCode) {
@@ -1111,7 +1151,9 @@ fun PlayerScreen(
                                 viewModel.onEvent(PlayerEvent.OnDismissStreamInfo)
                                 if (hideControlsAfterStreamInfo) {
                                     viewModel.hideControls()
-                                } else if (uiState.showDroppedFramePrompt) {
+                                } else if (uiState.showIptvChannelDrawer) {
+            viewModel.onEvent(PlayerEvent.OnDismissIptvChannelDrawer)
+        } else if (uiState.showDroppedFramePrompt) {
             viewModel.onEvent(PlayerEvent.OnDismissDroppedFramePrompt)
         } else if (uiState.showControls) {
                                     restoreStreamInfoFocus = true
@@ -1687,6 +1729,8 @@ fun PlayerScreen(
                 onPlayPause = { viewModel.onEvent(PlayerEvent.OnPlayPause) },
                 onPlayNextEpisode = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
                 onZapIptvChannel = { forward -> viewModel.onEvent(PlayerEvent.OnZapIptvChannel(forward)) },
+                onOpenIptvChannelDrawer = { viewModel.onEvent(PlayerEvent.OnOpenIptvChannelDrawer) },
+                onRecallPreviousIptvChannel = { viewModel.onEvent(PlayerEvent.OnRecallPreviousIptvChannel) },
                 onSeekForward = { viewModel.onEvent(PlayerEvent.OnSeekForward) },
                 onSeekBackward = { viewModel.onEvent(PlayerEvent.OnSeekBackward) },
                 onSeekTo = { viewModel.onEvent(PlayerEvent.OnSeekTo(it)) },
@@ -2375,6 +2419,18 @@ fun PlayerScreen(
                     }
                 }
             }
+        }
+
+        if (uiState.isIptvLiveSession && uiState.showIptvChannelDrawer) {
+            IptvInPlayerChannelDrawer(
+                currentStreamId = uiState.currentIptvStreamId,
+                previousChannelName = uiState.iptvPreviousChannelName,
+                onSelectChannel = { ch, catId, catName, list ->
+                    viewModel.onEvent(PlayerEvent.OnSelectIptvChannel(ch, catId, catName, list))
+                },
+                onRecallPrevious = { viewModel.onEvent(PlayerEvent.OnRecallPreviousIptvChannel) },
+                onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissIptvChannelDrawer) },
+            )
         }
 
         if (uiState.showSpeedDialog) {
@@ -3121,6 +3177,8 @@ private fun PlayerControlsOverlay(
     onPlayPause: () -> Unit,
     onPlayNextEpisode: () -> Unit,
     onZapIptvChannel: (Boolean) -> Unit = {},
+    onOpenIptvChannelDrawer: () -> Unit = {},
+    onRecallPreviousIptvChannel: () -> Unit = {},
     onSeekForward: () -> Unit,
     onSeekBackward: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -3381,6 +3439,26 @@ private fun PlayerControlsOverlay(
                             icon = Icons.Default.SkipNext,
                             contentDescription = stringResource(R.string.player_iptv_next_channel),
                             onClick = { onZapIptvChannel(true) },
+                            upFocusRequester = progressUpTarget,
+                            onDownKey = onHideControls,
+                            onFocused = onResetHideTimer
+                        )
+                    }
+                    if (isLivePlayback && uiState.hasIptvQuickRecall) {
+                        ControlButton(
+                            icon = Icons.Default.History,
+                            contentDescription = stringResource(R.string.player_iptv_quick_recall),
+                            onClick = onRecallPreviousIptvChannel,
+                            upFocusRequester = progressUpTarget,
+                            onDownKey = onHideControls,
+                            onFocused = onResetHideTimer
+                        )
+                    }
+                    if (isLivePlayback && uiState.isIptvLiveSession) {
+                        ControlButton(
+                            icon = Icons.Default.LiveTv,
+                            contentDescription = stringResource(R.string.player_iptv_channel_list),
+                            onClick = onOpenIptvChannelDrawer,
                             upFocusRequester = progressUpTarget,
                             onDownKey = onHideControls,
                             onFocused = onResetHideTimer

@@ -359,7 +359,10 @@ class PlayerRuntimeController(
             currentEpisodeTitle = currentEpisodeTitle,
             isLive = LivePlaybackUiPolicy.isLiveContentType(contentType),
             isIptvLiveSession = LivePlaybackUiPolicy.isLiveContentType(contentType) && IptvLiveSessionHolder.isActive(),
-            hasIptvChannelZapping = LivePlaybackUiPolicy.isLiveContentType(contentType) && IptvLiveSessionHolder.canZap()
+            hasIptvChannelZapping = LivePlaybackUiPolicy.isLiveContentType(contentType) && IptvLiveSessionHolder.canZap(),
+            currentIptvStreamId = IptvLiveSessionHolder.activeSession()?.currentChannel?.streamId,
+            iptvPreviousChannelName = IptvLiveSessionHolder.previousChannel()?.name,
+            hasIptvQuickRecall = IptvLiveSessionHolder.canRecallPrevious()
         )
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
