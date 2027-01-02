@@ -105,6 +105,7 @@ class PlayerViewModel @Inject constructor(
     private val usenetSourceSettings: com.nuvio.tv.core.usenet.UsenetSourceSettings,
     partyRepository: com.nuvio.tv.core.party.PartyRepository,
     profileManager: com.nuvio.tv.core.profile.ProfileManager,
+    xtreamRepository: com.nuvio.tv.core.iptv.XtreamRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -158,7 +159,8 @@ class PlayerViewModel @Inject constructor(
         profileId = savedStateHandle.get<String>("profileId")?.toIntOrNull()
             ?: profileManager.activeProfileId.value,
         savedStateHandle = savedStateHandle,
-        scope = viewModelScope
+        scope = viewModelScope,
+        xtreamRepository = xtreamRepository
     )
 
     init {

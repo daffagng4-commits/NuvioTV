@@ -81,6 +81,8 @@ data class IptvDrawerUiState(
     val activeCategoryName: String = "Live TV",
     val channels: List<XtreamLiveChannel> = emptyList(),
     val isLoadingChannels: Boolean = false,
+    val focusedStreamId: Int? = null,
+    val focusedEpg: com.nuvio.tv.core.iptv.XtreamShortEpgSummary = com.nuvio.tv.core.iptv.XtreamShortEpgSummary(),
 )
 
 @HiltViewModel
@@ -100,6 +102,26 @@ class IptvInPlayerDrawerViewModel @Inject constructor(
     val uiState: StateFlow<IptvDrawerUiState> = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
+    private var epgFocusJob: Job? = null
+
+    fun onChannelFocused(streamId: Int) {
+        if (_uiState.value.focusedStreamId == streamId) return
+        epgFocusJob?.cancel()
+        _uiState.update {
+            it.copy(
+                focusedStreamId = streamId,
+                focusedEpg = com.nuvio.tv.core.iptv.XtreamShortEpgSummary(),
+            )
+        }
+        epgFocusJob = viewModelScope.launch {
+            delay(500L)
+            val summary = xtreamRepository.getShortEpg(streamId = streamId, limit = 2)
+            _uiState.update { state ->
+                if (state.focusedStreamId != streamId) return@update state
+                state.copy(focusedEpg = summary)
+            }
+        }
+    }
 
     fun syncFromActiveSessionAndLoadCategories() {
         val session = IptvLiveSessionHolder.activeSession()
@@ -330,7 +352,7 @@ fun IptvInPlayerChannelDrawer(
                 else -> {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
@@ -346,6 +368,7 @@ fun IptvInPlayerChannelDrawer(
                                 channel = channel,
                                 isCurrent = isCurrent,
                                 focusRequester = req,
+                                onFocused = { viewModel.onChannelFocused(channel.streamId) },
                                 onClick = {
                                     onSelectChannel(
                                         channel,
@@ -355,6 +378,35 @@ fun IptvInPlayerChannelDrawer(
                                     )
                                 },
                             )
+                        }
+                    }
+                    if (!uiState.focusedEpg.isEmpty) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            uiState.focusedEpg.now?.let { now ->
+                                Text(
+                                    text = "${stringResource(R.string.iptv_osd_now_label)}: ${now.title}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            uiState.focusedEpg.next?.let { next ->
+                                Text(
+                                    text = "${stringResource(R.string.iptv_osd_next_label)}: ${next.title}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NuvioTheme.colors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -403,6 +455,7 @@ private fun DrawerChannelRow(
     channel: XtreamLiveChannel,
     isCurrent: Boolean,
     focusRequester: FocusRequester,
+    onFocused: () -> Unit,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -423,7 +476,10 @@ private fun DrawerChannelRow(
                 color = if (focused) Color.White else if (isCurrent) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.08f),
                 shape = RoundedCornerShape(10.dp),
             )
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

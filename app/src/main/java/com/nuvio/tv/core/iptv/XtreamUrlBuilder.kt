@@ -60,6 +60,8 @@ object XtreamUrlBuilder {
         credentials: XtreamCredentials,
         action: String? = null,
         categoryId: String? = null,
+        streamId: Int? = null,
+        limit: Int? = null,
     ): String {
         val base = normalizeBaseUrl(credentials.serverUrl)
             ?: throw IllegalArgumentException("Invalid Xtream server URL")
@@ -76,6 +78,12 @@ object XtreamUrlBuilder {
         }
         if (!categoryId.isNullOrBlank()) {
             builder.addQueryParameter("category_id", categoryId)
+        }
+        if (streamId != null && streamId > 0) {
+            builder.addQueryParameter("stream_id", streamId.toString())
+        }
+        if (limit != null && limit > 0) {
+            builder.addQueryParameter("limit", limit.toString())
         }
         return builder.build().toString()
     }

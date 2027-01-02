@@ -3641,5 +3641,7 @@
     <string name="playback_oled_pause_dimmer_title">Redup Jeda OLED</string>
     <string name="playback_oled_pause_dimmer_sub">Redupkan layar jeda statis setelah 90 detik untuk lindungi panel OLED</string>
     <string name="oled_pause_dimmer_hint">Dijeda · Tekan tombol mana saja untuk bangun</string>
+    <string name="iptv_osd_now_label">Sekarang</string>
+    <string name="iptv_osd_next_label">Berikutnya</string>
 
 </resources>

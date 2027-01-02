@@ -287,7 +287,15 @@ data class PlayerUiState(
     val showIptvChannelDrawer: Boolean = false,
     val currentIptvStreamId: Int? = null,
     val iptvPreviousChannelName: String? = null,
-    val hasIptvQuickRecall: Boolean = false
+    val hasIptvQuickRecall: Boolean = false,
+    val showIptvLiveOsd: Boolean = false,
+    val iptvOsdChannelName: String = "",
+    val iptvOsdChannelNumber: Int? = null,
+    val iptvOsdChannelLogo: String? = null,
+    val iptvOsdCategoryName: String? = null,
+    val iptvOsdVideoHeight: Int? = null,
+    val iptvOsdVideoFps: Float? = null,
+    val iptvOsdShortEpg: com.nuvio.tv.core.iptv.XtreamShortEpgSummary = com.nuvio.tv.core.iptv.XtreamShortEpgSummary()
 ) {
     /** Subtitle style to render with, after applying the HDR override for the current video. */
     val effectiveSubtitleStyle: SubtitleStyleSettings

@@ -1609,6 +1609,15 @@ internal fun PlayerRuntimeController.initializePlayer(
                         if (videoSize.width > 0 && videoSize.height > 0) {
                             currentVideoWidth = videoSize.width
                             currentVideoHeight = videoSize.height
+                            if (isIptvLivePlayback()) {
+                                val fps = _exoPlayer?.videoFormat?.frameRate?.takeIf { it > 1f }
+                                _uiState.update {
+                                    it.copy(
+                                        iptvOsdVideoHeight = videoSize.height,
+                                        iptvOsdVideoFps = fps ?: it.iptvOsdVideoFps,
+                                    )
+                                }
+                            }
                             Log.d(PlayerRuntimeController.TAG, "onVideoSizeChanged: updated resolution to ${videoSize.width}x${videoSize.height}")
                         }
                     }
@@ -1619,6 +1628,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                         iptvReconnectAttempts = 0
                         droppedFrameWatchdogTracker.onPlaybackStartedOrSeeked(SystemClock.elapsedRealtime())
                         if (isFirstFrame) recordPlayedRelease()
+                        if (isFirstFrame && isIptvLivePlayback() && iptvInitialOsdShownForStreamId != _uiState.value.currentIptvStreamId) {
+                            showIptvLiveOsdForCurrentChannel()
+                        }
                         tunneledFirstFrameAssumed = false
                         mediaSourceFactory.unlockStartupPrefetch()
                         if (isFirstFrame && _uiState.value.postPlayDismissedForCurrentEpisode) {

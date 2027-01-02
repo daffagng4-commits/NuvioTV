@@ -32,6 +32,12 @@ class XtreamRepository internal constructor(
         .callTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    private val shortEpgClient: OkHttpClient = okHttpClient.newBuilder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(6, TimeUnit.SECONDS)
+        .build()
+
     private val cacheLock = Any()
     private var cachedCategories: List<XtreamLiveCategory>? = null
     private val categoryChannelCache = object : LinkedHashMap<String, List<XtreamLiveChannel>>(
@@ -42,6 +48,15 @@ class XtreamRepository internal constructor(
         override fun removeEldestEntry(
             eldest: MutableMap.MutableEntry<String, List<XtreamLiveChannel>>?,
         ): Boolean = size > MAX_CACHED_CATEGORIES
+    }
+    private val shortEpgCache = object : LinkedHashMap<Int, CachedShortEpg>(
+        24,
+        0.75f,
+        true,
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<Int, CachedShortEpg>?,
+        ): Boolean = size > MAX_CACHED_SHORT_EPG
     }
 
     suspend fun verifyAccount(credentials: XtreamCredentials): XtreamVerifyResult =
@@ -129,10 +144,44 @@ class XtreamRepository internal constructor(
         }.getOrNull()
     }
 
+    suspend fun getShortEpg(
+        streamId: Int,
+        limit: Int = 2,
+        nowMs: Long = System.currentTimeMillis(),
+    ): XtreamShortEpgSummary = withContext(Dispatchers.IO) {
+        if (streamId <= 0) return@withContext XtreamShortEpgSummary()
+        val credentials = credentialsProvider() ?: return@withContext XtreamShortEpgSummary()
+
+        synchronized(cacheLock) {
+            val cached = shortEpgCache[streamId]
+            if (cached != null && (nowMs - cached.fetchedAtMs) in 0L..SHORT_EPG_TTL_MS) {
+                return@withContext cached.summary
+            }
+        }
+
+        val url = runCatching {
+            XtreamUrlBuilder.buildPlayerApiUrl(
+                credentials = credentials,
+                action = ACTION_GET_SHORT_EPG,
+                streamId = streamId,
+                limit = limit.coerceIn(1, 4),
+            )
+        }.getOrNull() ?: return@withContext XtreamShortEpgSummary()
+
+        val body = executeGet(url, httpClient = shortEpgClient).getOrNull()
+            ?: return@withContext XtreamShortEpgSummary()
+        val parsed = XtreamShortEpgParser.parse(body, nowEpochSec = nowMs / 1000L)
+        synchronized(cacheLock) {
+            shortEpgCache[streamId] = CachedShortEpg(summary = parsed, fetchedAtMs = nowMs)
+        }
+        parsed
+    }
+
     fun clearCaches() {
         synchronized(cacheLock) {
             cachedCategories = null
             categoryChannelCache.clear()
+            shortEpgCache.clear()
         }
     }
 
@@ -140,13 +189,17 @@ class XtreamRepository internal constructor(
         categoryChannelCache.keys.toList()
     }
 
-    private fun executeGet(url: String): Result<String> {
+    internal fun cachedShortEpgIdsSnapshot(): List<Int> = synchronized(cacheLock) {
+        shortEpgCache.keys.toList()
+    }
+
+    private fun executeGet(url: String, httpClient: OkHttpClient = client): Result<String> {
         val request = Request.Builder()
             .url(url)
             .get()
             .build()
         return try {
-            client.newCall(request).execute().use { response ->
+            httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return Result.failure(
                         XtreamHttpException(
@@ -261,10 +314,18 @@ class XtreamRepository internal constructor(
         message: String,
     ) : IOException(message)
 
+    private data class CachedShortEpg(
+        val summary: XtreamShortEpgSummary,
+        val fetchedAtMs: Long,
+    )
+
     companion object {
         const val MAX_CACHED_CATEGORIES = 3
+        const val MAX_CACHED_SHORT_EPG = 20
+        const val SHORT_EPG_TTL_MS = 3L * 60_000L
         const val ACTION_GET_LIVE_CATEGORIES = "get_live_categories"
         const val ACTION_GET_LIVE_STREAMS = "get_live_streams"
+        const val ACTION_GET_SHORT_EPG = "get_short_epg"
 
         fun filterChannelsInMemory(
             channels: List<XtreamLiveChannel>,

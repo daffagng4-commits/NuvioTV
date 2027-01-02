@@ -114,7 +114,8 @@ class PlayerRuntimeController(
     internal val party: com.nuvio.tv.core.party.PartyRepository,
     internal val profileId: Int,
     internal val savedStateHandle: SavedStateHandle,
-    internal val scope: CoroutineScope
+    internal val scope: CoroutineScope,
+    internal val xtreamRepository: com.nuvio.tv.core.iptv.XtreamRepository? = null
 ) {
 
     /** Resolved once so every `context.getString(...)` here follows the app language. */
@@ -486,6 +487,9 @@ class PlayerRuntimeController(
     internal var sleepTimerSnapshot: SleepTimerSnapshot = SleepTimerSnapshot()
     internal var oledPauseDimmerJob: Job? = null
     internal var oledDimmerArmedAtElapsedMs: Long? = null
+    internal var iptvOsdHideJob: Job? = null
+    internal var iptvShortEpgJob: Job? = null
+    internal var iptvInitialOsdShownForStreamId: Int? = null
     internal var hideSeekOverlayJob: Job? = null
     internal var watchProgressSaveJob: Job? = null
     internal var seekProgressSyncJob: Job? = null
@@ -975,6 +979,10 @@ class PlayerRuntimeController(
         sleepTimerJob = null
         oledPauseDimmerJob?.cancel()
         oledPauseDimmerJob = null
+        iptvOsdHideJob?.cancel()
+        iptvOsdHideJob = null
+        iptvShortEpgJob?.cancel()
+        iptvShortEpgJob = null
         resetIptvReconnectState()
         IptvLiveSessionHolder.clear()
         stopMidPlaybackStallWatchdog()

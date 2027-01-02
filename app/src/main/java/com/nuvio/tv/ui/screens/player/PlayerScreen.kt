@@ -2464,6 +2464,19 @@ fun PlayerScreen(
             }
         }
 
+        IptvLiveOsdBar(
+            visible = uiState.isIptvLiveSession && uiState.showIptvLiveOsd &&
+                !uiState.showControls && !uiState.showIptvChannelDrawer && !uiState.showOledPauseDimmer,
+            channelName = uiState.iptvOsdChannelName.ifBlank { uiState.title },
+            channelNumber = uiState.iptvOsdChannelNumber,
+            channelLogo = uiState.iptvOsdChannelLogo,
+            categoryName = uiState.iptvOsdCategoryName,
+            videoHeight = uiState.iptvOsdVideoHeight,
+            videoFps = uiState.iptvOsdVideoFps,
+            shortEpg = uiState.iptvOsdShortEpg,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+
         if (uiState.isIptvLiveSession && uiState.showIptvChannelDrawer) {
             IptvInPlayerChannelDrawer(
                 currentStreamId = uiState.currentIptvStreamId,

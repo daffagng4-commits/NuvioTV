@@ -60,6 +60,44 @@ internal fun PlayerRuntimeController.tryIptvLiveAutoReconnect(redactedError: Str
     return true
 }
 
+internal fun PlayerRuntimeController.showIptvLiveOsdForCurrentChannel() {
+    if (!isIptvLivePlayback()) return
+    val session = IptvLiveSessionHolder.activeSession() ?: return
+    val channel = session.currentChannel ?: return
+    iptvInitialOsdShownForStreamId = channel.streamId
+
+    val detectedHeight = currentVideoHeight?.takeIf { it > 0 }
+    val detectedFps = _uiState.value.detectedFrameRate.takeIf { it > 1f }
+    _uiState.update {
+        it.copy(
+            showIptvLiveOsd = true,
+            iptvOsdChannelName = channel.name,
+            iptvOsdChannelNumber = channel.num,
+            iptvOsdChannelLogo = channel.streamIcon,
+            iptvOsdCategoryName = session.categoryName,
+            iptvOsdVideoHeight = detectedHeight,
+            iptvOsdVideoFps = detectedFps,
+            iptvOsdShortEpg = com.nuvio.tv.core.iptv.XtreamShortEpgSummary(),
+        )
+    }
+
+    iptvOsdHideJob?.cancel()
+    iptvOsdHideJob = scope.launch {
+        delay(4_000L)
+        _uiState.update { it.copy(showIptvLiveOsd = false) }
+    }
+
+    iptvShortEpgJob?.cancel()
+    val repo = xtreamRepository ?: return
+    val streamId = channel.streamId
+    iptvShortEpgJob = scope.launch {
+        val summary = repo.getShortEpg(streamId = streamId, limit = 2)
+        if (_uiState.value.currentIptvStreamId == streamId && !summary.isEmpty) {
+            _uiState.update { it.copy(iptvOsdShortEpg = summary) }
+        }
+    }
+}
+
 internal fun PlayerRuntimeController.applyIptvChannelSwitch(channel: XtreamLiveChannel) {
     val credentials = XtreamAccountStore.readCredentials(context) ?: return
     val nextUrl = runCatching {
@@ -84,8 +122,11 @@ internal fun PlayerRuntimeController.applyIptvChannelSwitch(channel: XtreamLiveC
             iptvPreviousChannelName = IptvLiveSessionHolder.previousChannel()?.name,
             hasIptvQuickRecall = IptvLiveSessionHolder.canRecallPrevious(),
             isIptvLiveSession = true,
+            iptvOsdVideoHeight = null,
+            iptvOsdVideoFps = null,
         )
     }
+    showIptvLiveOsdForCurrentChannel()
     setLoadingStatus(
         phase = "iptv_zap",
         message = context.getString(R.string.player_iptv_switching_channel, channel.name),

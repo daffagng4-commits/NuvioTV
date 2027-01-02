@@ -3848,4 +3848,6 @@
     <string name="playback_oled_pause_dimmer_title">OLED Pause Dimmer</string>
     <string name="playback_oled_pause_dimmer_sub">Dim static pause screen after 90s to protect OLED panels</string>
     <string name="oled_pause_dimmer_hint">Paused · Press any key to wake</string>
+    <string name="iptv_osd_now_label">Now</string>
+    <string name="iptv_osd_next_label">Next</string>
 </resources>
