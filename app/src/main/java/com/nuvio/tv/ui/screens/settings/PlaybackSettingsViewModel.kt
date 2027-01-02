@@ -145,6 +145,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setEasyModeEnabled(enabled)
     }
 
+    suspend fun setConfirmBackToExitEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setConfirmBackToExitEnabled(enabled)
+    }
+
     suspend fun setExternalPlayerForwardSubtitles(enabled: Boolean) {
         playerSettingsDataStore.setExternalPlayerForwardSubtitles(enabled)
     }

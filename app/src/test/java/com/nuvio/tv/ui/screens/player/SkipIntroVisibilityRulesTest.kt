@@ -234,4 +234,18 @@ class SkipIntroVisibilityRulesTest {
         val postCredits = SkipInterval(5_000.0, 5_060.0, "post-credits", "introdb")
         assertNull(findActiveSkipInterval(listOf(postCredits), positionMs = 5_010_000L))
     }
+
+    // ── Auto-skip rewind one-shot guard ───────────────────────────────────
+
+    @Test
+    fun `rewind into already auto-skipped segment does not re-trigger even after timestamp shift`() {
+        val originalIntro = SkipInterval(60.0, 145.0, "intro", "introdb")
+        val shiftedChapterIntro = SkipInterval(62.5, 146.0, "opening", "chapters")
+        val outro = SkipInterval(1_320.0, 1_400.0, "outro", "introdb")
+        val skippedKeys = setOf(encodeAutoSkipKey(originalIntro))
+
+        assertTrue(hasAlreadyAutoSkippedInterval(originalIntro, skippedKeys))
+        assertTrue(hasAlreadyAutoSkippedInterval(shiftedChapterIntro, skippedKeys))
+        assertFalse(hasAlreadyAutoSkippedInterval(outro, skippedKeys))
+    }
 }

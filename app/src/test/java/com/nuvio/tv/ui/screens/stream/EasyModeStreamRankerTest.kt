@@ -446,4 +446,27 @@ class EasyModeStreamRankerTest {
         assertEquals(listOf("1080p WEB-DL 14 Mbps", "720p WEB-DL 5 Mbps"), ranked.map { it.stream.name })
         assertTrue(ranked.none { it.isSafetyNetFallback })
     }
+
+    @Test
+    fun softDemotesSingleLanguageForeignDubWithoutDeletingAndKeepsMultiAudio() {
+        val rusDub = httpStream("1080p WEB-DL RUS 12 Mbps", "https://cdn.example/rus.mkv")
+        val eng = httpStream("1080p WEB-DL ENG 10 Mbps", "https://cdn.example/eng.mkv")
+        val multi = httpStream("1080p WEB-DL MULTI 11 Mbps", "https://cdn.example/multi.mkv")
+        val dual = httpStream("1080p WEB-DL Dual Audio HIN 13 Mbps", "https://cdn.example/dual.mkv")
+
+        val ranked = EasyModeStreamRanker.rank(
+            streams = listOf(rusDub, eng, multi, dual),
+            device = tv1080p,
+            blacklist = SessionBadStreamBlacklistStore(),
+        )
+        assertEquals(4, ranked.size)
+        assertEquals("1080p WEB-DL RUS 12 Mbps", ranked.last().stream.name)
+        assertTrue(ranked.last().isForeignDubOnly)
+        assertTrue(ranked.dropLast(1).none { it.isForeignDubOnly })
+
+        // Sole-source foreign dub stays playable and is not Early-Picked ahead of English.
+        val onlyRus = EasyModeStreamRanker.rank(listOf(rusDub), device = tv1080p, blacklist = SessionBadStreamBlacklistStore())
+        assertEquals(1, onlyRus.size)
+        assertFalse(EasyModeStreamRanker.hasIdealEarlyPickCandidate(onlyRus, tv1080p))
+    }
 }

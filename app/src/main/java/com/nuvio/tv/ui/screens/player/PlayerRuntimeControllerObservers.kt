@@ -430,6 +430,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             streamAutoPlayModeSetting = settings.streamAutoPlayMode
             streamAutoPlayFallbackActive = settings.streamAutoPlayFallbackActive
             easyModeEnabled = settings.easyModeEnabled
+            _uiState.update { it.copy(confirmBackToExitEnabled = settings.confirmBackToExitEnabled) }
             dvConversionEnabledForRanking =
                 settings.dv7HandlingMode != com.nuvio.tv.data.local.Dv7HandlingMode.OFF
             streamAutoPlayFallbackMaxSources = settings.streamAutoPlayFallbackMaxSources

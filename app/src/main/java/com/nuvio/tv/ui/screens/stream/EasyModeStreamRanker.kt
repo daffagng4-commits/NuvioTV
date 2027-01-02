@@ -22,6 +22,7 @@ internal data class EasyModeRankedCandidate(
     val isHls: Boolean,
     val originalIndex: Int,
     val isSafetyNetFallback: Boolean = false,
+    val isForeignDubOnly: Boolean = false,
 )
 
 /**
@@ -50,6 +51,17 @@ internal object EasyModeStreamRanker {
     private val RES_1080_REGEX = Regex("""\b1080p\b""", RegexOption.IGNORE_CASE)
     private val RES_720_REGEX = Regex("""\b720p\b""", RegexOption.IGNORE_CASE)
     private val RES_480_REGEX = Regex("""\b(?:480p|sd)\b""", RegexOption.IGNORE_CASE)
+    private val FOREIGN_DUB_REGEX = Regex(
+        """\b(?:rus|russian|hin|hindi|ita|italian|spa|spanish|latino|castellano|fre|french|ger|german|deu|pol|polish|por|portuguese|dublado|tur|turkish|ara|arabic|ukr|ukrainian|dub|dubbed)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MULTI_OR_ENGLISH_REGEX = Regex(
+        """\b(?:multi|dual[\s._-]*audio|dual|eng|english|original|orig|vostfr|subbed)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    internal fun isForeignDubOnly(text: String): Boolean =
+        FOREIGN_DUB_REGEX.containsMatchIn(text) && !MULTI_OR_ENGLISH_REGEX.containsMatchIn(text)
 
     fun rank(
         streams: List<Stream>,
@@ -112,6 +124,7 @@ internal object EasyModeStreamRanker {
                     sourceQualityRank = detectSourceQualityRank(text),
                     isHls = isHlsUrl(stream.getStreamUrl()),
                     originalIndex = index,
+                    isForeignDubOnly = isForeignDubOnly(text),
                 )
             )
         }
@@ -130,6 +143,9 @@ internal object EasyModeStreamRanker {
             Comparator { a, b ->
                 val classCmp = a.streamClass.priority.compareTo(b.streamClass.priority)
                 if (classCmp != 0) return@Comparator classCmp
+
+                val dubCmp = a.isForeignDubOnly.compareTo(b.isForeignDubOnly)
+                if (dubCmp != 0) return@Comparator dubCmp
 
                 val aFits = if (a.resolution in 1..maxDisplayHeight) 1 else 0
                 val bFits = if (b.resolution in 1..maxDisplayHeight) 1 else 0
@@ -227,6 +243,7 @@ internal object EasyModeStreamRanker {
         val minIdealResolution = minOf(1080, device.effectiveMaxHeight)
         return ranked.any {
             !it.isSafetyNetFallback &&
+                !it.isForeignDubOnly &&
                 it.streamClass == EasyModeClass.CLASS_A_SAFE_HTTP &&
                 it.resolution >= minIdealResolution
         }

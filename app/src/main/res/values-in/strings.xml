@@ -3561,5 +3561,15 @@
     <string name="autosync_status_in_progress_embedded">Sinkronisasi · Embedded</string>
     <string name="sub_translate_pgs_bridged_toast">Beralih dari subtitle gambar PGS ke subtitle teks untuk diterjemahkan…</string>
     <string name="sub_translate_pgs_no_text_available">Subtitle gambar (PGS/VobSub) tidak bisa diterjemahkan dan tidak ada subtitle teks yang tersedia.</string>
+    <string name="player_stall_auto_switching_toast">Sumber macet, beralih ke sumber berikutnya dan melanjutkan posisi…</string>
+    <string name="player_stall_switch_pill">Sumber macet — Ganti Sumber Secara Otomatis</string>
+    <string name="player_press_back_again_to_exit">Tekan Back lagi untuk keluar</string>
+    <string name="playback_confirm_back_to_exit_title">Konfirmasi Sebelum Keluar Player</string>
+    <string name="playback_confirm_back_to_exit_sub">Wajib tekan Back 2 kali dalam 2 detik untuk keluar dari pemutaran</string>
+    <string name="player_loading_selecting_best_source">Memilih sumber terbaik (4K ≤ 20 Mbps)…</string>
+    <string name="player_loading_connecting_server">Menghubungkan ke server…</string>
+    <string name="player_loading_trying_backup">Mencoba sumber cadangan…</string>
+    <string name="player_loading_resuming_position">Melanjutkan di posisi terakhir…</string>
+    <string name="player_loading_reloading_short_error">Sumber mengirim video error pendek, mencoba cadangan…</string>
 
 </resources>

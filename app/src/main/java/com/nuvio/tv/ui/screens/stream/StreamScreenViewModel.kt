@@ -832,7 +832,7 @@ class StreamScreenViewModel @Inject constructor(
                         it.copy(
                             autoPlayStream = ranked.first().stream,
                             showDirectAutoPlayOverlay = true,
-                            directAutoPlayMessage = null,
+                            directAutoPlayMessage = context.getString(R.string.player_loading_selecting_best_source),
                         )
                     }
                     return true

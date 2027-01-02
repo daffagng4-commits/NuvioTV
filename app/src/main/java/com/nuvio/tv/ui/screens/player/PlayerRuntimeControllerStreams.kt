@@ -2755,6 +2755,11 @@ internal fun PlayerRuntimeController.tryShortPlaceholderAutoFailover(
         return true
     }
     shortPlaceholderConsecutiveAttempts += 1
+    setLoadingStatus(
+        phase = "short_placeholder_failover",
+        message = context.getString(com.nuvio.tv.R.string.player_loading_reloading_short_error),
+        showOverlay = true,
+    )
     performSwitchToNextAvailableSource(
         reason = "short_placeholder_video",
         hideControls = false,
@@ -2762,6 +2767,95 @@ internal fun PlayerRuntimeController.tryShortPlaceholderAutoFailover(
         onExhausted = publishExhausted,
     )
     return true
+}
+
+internal fun PlayerRuntimeController.switchSourceFromMidPlaybackStall() {
+    if (isReleasingPlayer) return
+    if (autoFailoverSwitchJob?.isActive == true) return
+    stopMidPlaybackStallWatchdog()
+    _uiState.update { it.copy(showMidPlaybackStallSwitchPill = false) }
+    com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+        url = currentStreamUrl,
+        infoHash = currentInfoHash,
+        fileIdx = currentFileIdx,
+        reason = "mid_playback_stall",
+    )
+    setLoadingStatus(
+        phase = "stall_failover",
+        message = context.getString(com.nuvio.tv.R.string.player_loading_resuming_position),
+        showOverlay = true,
+    )
+    performSwitchToNextAvailableSource(
+        reason = "mid_playback_stall",
+        hideControls = true,
+        preserveAutoSelected = currentStreamUrl == autoSelectedSourceUrl,
+        onExhausted = {
+            _uiState.update { it.copy(isSwitchingSourceFromError = false, showMidPlaybackStallSwitchPill = false) }
+            showShortInfoToast(com.nuvio.tv.R.string.player_error_no_backup_source)
+        },
+    )
+}
+
+internal fun PlayerRuntimeController.startMidPlaybackStallWatchdog() {
+    if (midPlaybackStallWatchdogJob?.isActive == true) return
+    midPlaybackStallWatchdogJob = scope.launch {
+        while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true && !isReleasingPlayer) {
+            kotlinx.coroutines.delay(1_000L)
+            val state = _uiState.value
+            val player = _exoPlayer
+            val posMs = currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: 0L
+            val bufMs = player?.bufferedPosition?.coerceAtLeast(0L) ?: posMs
+            val isBuffering = state.isBuffering || player?.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+            val playWhenReady = player?.playWhenReady ?: state.isPlaying
+            val hasBlockingDialog = state.showSourcesPanel ||
+                state.showEpisodesPanel ||
+                state.showChaptersPanel ||
+                state.showAudioOverlay ||
+                state.showSubtitleOverlay ||
+                state.showSpeedDialog ||
+                state.showSubtitleTimingDialog ||
+                state.showSubtitleStylePanel
+            val action = midPlaybackStallTracker.evaluate(
+                hasRenderedFirstFrame = hasRenderedFirstFrame,
+                isLive = _playbackTimeline.value.isLive,
+                playWhenReady = playWhenReady && !userPausedManually,
+                isBuffering = isBuffering,
+                isSeeking = isScrubbingModeActive,
+                hasBlockingDialogOpen = hasBlockingDialog,
+                hasError = state.error != null,
+                currentPositionMs = posMs,
+                bufferedPositionMs = bufMs,
+                easyModeEnabled = easyModeEnabled,
+                nowElapsedMs = android.os.SystemClock.elapsedRealtime(),
+            )
+            when (action) {
+                StallWatchdogAction.NONE -> {
+                    if (state.showMidPlaybackStallSwitchPill && !isBuffering) {
+                        _uiState.update { it.copy(showMidPlaybackStallSwitchPill = false) }
+                    }
+                }
+                StallWatchdogAction.AUTO_SWITCH_EASY_MODE -> {
+                    showShortInfoToast(com.nuvio.tv.R.string.player_stall_auto_switching_toast)
+                    switchSourceFromMidPlaybackStall()
+                    return@launch
+                }
+                StallWatchdogAction.SHOW_MANUAL_PILL_ORI_MODE -> {
+                    if (!state.showMidPlaybackStallSwitchPill) {
+                        _uiState.update { it.copy(showMidPlaybackStallSwitchPill = true) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun PlayerRuntimeController.stopMidPlaybackStallWatchdog() {
+    midPlaybackStallWatchdogJob?.cancel()
+    midPlaybackStallWatchdogJob = null
+    midPlaybackStallTracker.reset()
+    if (_uiState.value.showMidPlaybackStallSwitchPill) {
+        _uiState.update { it.copy(showMidPlaybackStallSwitchPill = false) }
+    }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -2825,6 +2919,17 @@ private fun PlayerRuntimeController.performSwitchToNextAvailableSource(
                         showControls = if (hideControls) false else it.showControls,
                     )
                 }
+                setLoadingStatus(
+                    phase = "source_switch_$reason",
+                    message = context.getString(
+                        if (reason == "mid_playback_stall") {
+                            com.nuvio.tv.R.string.player_loading_resuming_position
+                        } else {
+                            com.nuvio.tv.R.string.player_loading_trying_backup
+                        },
+                    ),
+                    showOverlay = true,
+                )
                 Log.i(PlayerRuntimeController.TAG, "SOURCE_SWITCH($reason): -> ${next.addonName} / ${next.name}")
                 switchToSourceStream(next)
                 if (preserveAutoSelected) {

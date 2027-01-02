@@ -225,6 +225,7 @@ internal fun PlayerRuntimeController.skipInterval(interval: SkipInterval): Boole
     val requested = seekMs.coerceAtMost(duration)
     val target = if (isPartyControlLocked) ownSeekTarget(requested) ?: return false else requested
     seekPlaybackTo(target, seekParameters)
+    autoSkippedIntervalKeys.add(encodeAutoSkipKey(interval))
     scheduleProgressSyncAfterSeek()
     publishPartyPlayback(positionMs = target)
     _uiState.update { it.copy(activeSkipInterval = null, skipIntervalDismissed = true) }
@@ -2196,6 +2197,9 @@ fun PlayerRuntimeController.onEvent(
         }
         PlayerEvent.OnAutoSwitchSourceFromError -> {
             autoSwitchSourceFromError()
+        }
+        PlayerEvent.OnSwitchFromStallPill -> {
+            switchSourceFromMidPlaybackStall()
         }
         PlayerEvent.OnChooseSourceManuallyFromError -> {
             chooseSourceManuallyFromError()

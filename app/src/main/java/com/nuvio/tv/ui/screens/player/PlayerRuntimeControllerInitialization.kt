@@ -201,6 +201,11 @@ internal fun PlayerRuntimeController.initializePlayer(
         return
     }
     com.nuvio.tv.core.server.PhoneSearchSessionRegistry.stopActive()
+    setLoadingStatus(
+        phase = "connecting_server",
+        message = context.getString(R.string.player_loading_connecting_server),
+        showOverlay = true,
+    )
     mpvMediaLoadPrepared = false
     styledSubtitles.clear()
     val afrPreflightToken = afrPreflightGate.token()
@@ -1309,6 +1314,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             if (hasRenderedFirstFrame && rebufferStartedAtMs == 0L) {
                                 rebufferCount += 1
                                 rebufferStartedAtMs = SystemClock.elapsedRealtime()
+                                startMidPlaybackStallWatchdog()
                                 playbackAnalyticsDiagnostics.onRebufferStarted(this@apply, rebufferCount)
                                 Log.i(
                                     PlayerRuntimeController.TAG,
@@ -1319,6 +1325,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 )
                             }
                         } else if (rebufferStartedAtMs != 0L) {
+                            stopMidPlaybackStallWatchdog()
                             val lastRebufferMs = (SystemClock.elapsedRealtime() - rebufferStartedAtMs).coerceAtLeast(0L)
                             rebufferTotalMs += lastRebufferMs
                             rebufferStartedAtMs = 0L

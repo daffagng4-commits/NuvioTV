@@ -510,14 +510,13 @@ internal fun PlayerRuntimeController.updateActiveSkipInterval(positionMs: Long) 
             ) }
         }
         val segmentType = AutoSkipSegmentType.fromSkipIntervalType(active.type)
-        val activeKey = active.autoSkipKey()
         if (
             segmentType != null &&
             segmentType in autoSkipSegmentTypes &&
-            activeKey !in autoSkippedIntervalKeys &&
+            !hasAlreadyAutoSkippedInterval(active, autoSkippedIntervalKeys) &&
             !isPartyControlLocked
         ) {
-            autoSkippedIntervalKeys.add(activeKey)
+            autoSkippedIntervalKeys.add(encodeAutoSkipKey(active))
             skipInterval(active)
         }
     } else if (currentActive != null) {
@@ -541,9 +540,6 @@ internal fun PlayerRuntimeController.updateActiveSkipInterval(positionMs: Long) 
         }
     }
 }
-
-private fun SkipInterval.autoSkipKey(): String =
-    "$provider:$type:$startTime:$endTime"
 
 internal fun PlayerRuntimeController.tryShowParentalGuide() {
     val state = _uiState.value

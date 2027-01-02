@@ -3768,4 +3768,14 @@
     <string name="autosync_status_in_progress_embedded">Syncing · Embedded</string>
     <string name="sub_translate_pgs_bridged_toast">Switching from PGS image subtitle to text subtitle for translation…</string>
     <string name="sub_translate_pgs_no_text_available">Image subtitle (PGS/VobSub) cannot be translated and no text subtitle is available.</string>
+    <string name="player_stall_auto_switching_toast">Stream stalled, switching to next source and resuming position…</string>
+    <string name="player_stall_switch_pill">Stream stalled — Switch Source Automatically</string>
+    <string name="player_press_back_again_to_exit">Press Back again to exit</string>
+    <string name="playback_confirm_back_to_exit_title">Confirm Before Leaving Player</string>
+    <string name="playback_confirm_back_to_exit_sub">Require pressing Back twice within 2 seconds to exit playback</string>
+    <string name="player_loading_selecting_best_source">Selecting best source (4K ≤ 20 Mbps)…</string>
+    <string name="player_loading_connecting_server">Connecting to server…</string>
+    <string name="player_loading_trying_backup">Trying backup source…</string>
+    <string name="player_loading_resuming_position">Resuming at previous position…</string>
+    <string name="player_loading_reloading_short_error">Source returned short error clip, trying backup…</string>
 </resources>

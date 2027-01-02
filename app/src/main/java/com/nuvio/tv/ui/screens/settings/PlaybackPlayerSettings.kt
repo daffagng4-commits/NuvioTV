@@ -167,6 +167,13 @@ internal fun PlaybackPlayerInterfaceSection(
         onToggle = { onUpdate { setShowPlayerLoadingStatus(!settings.showPlayerLoadingStatus) } }
     )
     SettingsToggleRow(
+        title = stringResource(R.string.playback_confirm_back_to_exit_title),
+        subtitle = stringResource(R.string.playback_confirm_back_to_exit_sub),
+        checked = settings.confirmBackToExitEnabled,
+        onToggle = { onUpdate { setConfirmBackToExitEnabled(!settings.confirmBackToExitEnabled) } },
+        enabled = internalPlayer
+    )
+    SettingsToggleRow(
         title = stringResource(R.string.playback_pause_overlay),
         subtitle = stringResource(R.string.playback_pause_overlay_sub),
         checked = settings.pauseOverlayEnabled,

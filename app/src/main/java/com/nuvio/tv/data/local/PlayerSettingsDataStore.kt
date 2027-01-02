@@ -389,6 +389,7 @@ data class PlayerSettings(
     // Stream selection settings
     val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL,
     val easyModeEnabled: Boolean = false,
+    val confirmBackToExitEnabled: Boolean = true,
     val streamAutoPlaySource: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
     val streamAutoPlaySelectedAddons: Set<String> = emptySet(),
     val streamAutoPlaySelectedPlugins: Set<String> = emptySet(),
@@ -742,6 +743,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val resolutionMatchingEnabledKey = booleanPreferencesKey("resolution_matching_enabled")
     private val streamAutoPlayModeKey = stringPreferencesKey("stream_auto_play_mode")
     private val easyModeEnabledKey = booleanPreferencesKey("easy_mode_enabled")
+    private val confirmBackToExitEnabledKey = booleanPreferencesKey("confirm_back_to_exit_enabled")
     private val streamAutoPlaySourceKey = stringPreferencesKey("stream_auto_play_source")
     private val streamAutoPlaySelectedAddonsKey = stringSetPreferencesKey("stream_auto_play_selected_addons")
     private val streamAutoPlaySelectedPluginsKey = stringSetPreferencesKey("stream_auto_play_selected_plugins")
@@ -1166,6 +1168,7 @@ class PlayerSettingsDataStore @Inject constructor(
                     runCatching { StreamAutoPlayMode.valueOf(it) }.getOrDefault(StreamAutoPlayMode.MANUAL)
                 } ?: StreamAutoPlayMode.MANUAL,
                 easyModeEnabled = prefs[easyModeEnabledKey] ?: false,
+                confirmBackToExitEnabled = prefs[confirmBackToExitEnabledKey] ?: true,
                 streamAutoPlaySource = prefs[streamAutoPlaySourceKey]?.let {
                     runCatching { StreamAutoPlaySource.valueOf(it) }.getOrDefault(StreamAutoPlaySource.ALL_SOURCES)
                 } ?: StreamAutoPlaySource.ALL_SOURCES,
@@ -1573,6 +1576,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setEasyModeEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[easyModeEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setConfirmBackToExitEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[confirmBackToExitEnabledKey] = enabled
         }
     }
 

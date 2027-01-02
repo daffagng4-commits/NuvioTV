@@ -381,6 +381,7 @@ fun PlayerScreen(
         }
     }
 
+    var lastPlayerBackPressElapsedMs by remember { mutableStateOf<Long?>(null) }
     val handleBackPress = handleBackPress@{
         if (externalHandoffInProgress) return@handleBackPress
         if (postPlayRecommendationState.canReturnToPlayer && !uiState.playbackEnded) {
@@ -448,7 +449,24 @@ fun PlayerScreen(
         } else if (uiState.showControls) {
             viewModel.hideControls()
         } else {
-            exitPlayer()
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val decision = PlayerBackExitPolicy.decide(
+                confirmEnabled = uiState.confirmBackToExitEnabled,
+                hasOverlayOrError = false,
+                nowElapsedMs = nowMs,
+                lastBackPressElapsedMs = lastPlayerBackPressElapsedMs,
+            )
+            if (decision == BackExitDecision.SHOW_CONFIRM_TOAST) {
+                lastPlayerBackPressElapsedMs = nowMs
+                android.widget.Toast.makeText(
+                    context,
+                    context.getString(R.string.player_press_back_again_to_exit),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                lastPlayerBackPressElapsedMs = null
+                exitPlayer()
+            }
         }
     }
 
@@ -2237,6 +2255,42 @@ fun PlayerScreen(
                 onTitleSelected = { viewModel.onEvent(PlayerEvent.OnSelectDiscTitle(it)) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) }
             )
+        }
+
+        if (uiState.showMidPlaybackStallSwitchPill &&
+            uiState.error == null &&
+            !uiState.showLoadingOverlay
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(2.6f)
+                    .padding(bottom = 52.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                val stallFocus = remember { FocusRequester() }
+                LaunchedEffect(Unit) {
+                    runCatching { stallFocus.requestFocus() }
+                }
+                androidx.tv.material3.Card(
+                    onClick = { viewModel.onEvent(PlayerEvent.OnSwitchFromStallPill) },
+                    modifier = Modifier.focusRequester(stallFocus),
+                    colors = androidx.tv.material3.CardDefaults.colors(
+                        containerColor = Color(0xCC111827),
+                        focusedContainerColor = Color.White,
+                        contentColor = Color.White,
+                        focusedContentColor = Color.Black,
+                    ),
+                    shape = androidx.tv.material3.CardDefaults.shape(RoundedCornerShape(999.dp)),
+                ) {
+                    Text(
+                        text = stringResource(R.string.player_stall_switch_pill),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
         }
 
         if (uiState.showSpeedDialog) {

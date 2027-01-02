@@ -88,3 +88,35 @@ internal fun skipIntroAutoHideRemainingMs(
     progress: Float,
     totalTimeoutMs: Int = SKIP_INTRO_AUTO_HIDE_TIMEOUT_MS,
 ): Int = ((1f - progress.coerceIn(0f, 1f)) * totalTimeoutMs).toInt().coerceAtLeast(1)
+
+private fun autoSkipCategoryKey(type: String): String {
+    val lowered = type.lowercase()
+    return when {
+        lowered == "opening" -> "opening"
+        else -> segmentCategory(lowered) ?: lowered
+    }
+}
+
+internal fun encodeAutoSkipKey(interval: SkipInterval): String =
+    "${autoSkipCategoryKey(interval.type)}|${interval.startTime}|${interval.endTime}|${interval.provider}:${interval.type}"
+
+internal fun hasAlreadyAutoSkippedInterval(
+    candidate: SkipInterval,
+    skippedKeys: Set<String>,
+    toleranceSec: Double = 5.0,
+): Boolean {
+    if (skippedKeys.isEmpty()) return false
+    val exactKey = encodeAutoSkipKey(candidate)
+    if (exactKey in skippedKeys) return true
+    val candidateCategory = autoSkipCategoryKey(candidate.type)
+    return skippedKeys.any { key ->
+        val parts = key.split('|')
+        if (parts.size < 3) return@any false
+        val savedCategory = parts[0]
+        val savedStart = parts[1].toDoubleOrNull() ?: return@any false
+        val savedEnd = parts[2].toDoubleOrNull() ?: return@any false
+        savedCategory == candidateCategory &&
+            candidate.startTime <= savedEnd + toleranceSec &&
+            candidate.endTime >= savedStart - toleranceSec
+    }
+}

@@ -643,6 +643,8 @@ class PlayerRuntimeController(
     internal val shortPlaceholderTriggeredUrls: MutableSet<String> = mutableSetOf()
     internal var shortPlaceholderConsecutiveAttempts: Int = 0
     internal var autoFailoverSwitchJob: Job? = null
+    internal var midPlaybackStallWatchdogJob: Job? = null
+    internal val midPlaybackStallTracker = MidPlaybackStallTracker()
     internal var isAutoFailoverSwitchInProgress: Boolean = false
     internal var streamAutoPlayFallbackMaxSources: Int = PlayerSettings.DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
     internal var streamAutoPlayFallbackStartupTimeoutSeconds: Int =
@@ -942,6 +944,7 @@ class PlayerRuntimeController(
     }
 
     fun onCleared() {
+        stopMidPlaybackStallWatchdog()
         releaseSubtitleTranslation()
         StartupAddonSubtitleFailoverTracker.clear(this)
         com.nuvio.tv.ui.screens.player.audiosync.SecondaryFallbackTracker.clear(this)
