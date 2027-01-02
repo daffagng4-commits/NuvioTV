@@ -248,7 +248,7 @@
     <string name="cast_role_director">Director</string>
     <string name="cast_role_writer">Writer</string>
     <string name="detail_tab_ratings">Ratings</string>
-    <string name="detail_tab_more_like_this">More like this</string>
+    <string name="detail_tab_more_like_this">More Like This</string>
     <string name="detail_tab_trailer">Trailer</string>
     <string name="detail_more_like_this_powered_by_tmdb">Powered by TMDB</string>
     <string name="detail_more_like_this_powered_by_trakt">Powered by Trakt</string>
@@ -3861,4 +3861,8 @@
     <string name="manual_input_xtream_pass_label">Password</string>
     <string name="manual_input_tmdb_key_label">TMDB API Key</string>
     <string name="manual_input_gemini_key_label">Gemini API Key</string>
+    <string name="stream_quick_filter_all">All (%1$d)</string>
+    <string name="stream_quick_filter_4k">4K (%1$d)</string>
+    <string name="stream_quick_filter_1080p">1080p (%1$d)</string>
+    <string name="stream_quick_filter_light_20mbps">&#8804; 20 Mbps (%1$d)</string>
 </resources>

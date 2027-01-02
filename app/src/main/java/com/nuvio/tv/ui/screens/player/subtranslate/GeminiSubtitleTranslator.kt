@@ -15,7 +15,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * REST client for Google Gemini Flash subtitle batch translation (`gemini-2.5-flash-lite` with
- * quick fallback to `gemini-2.5-flash` on HTTP 404).
+ * ordered fallback models and 1-shot `/v1beta/models` discovery on HTTP 404).
  *
  * Security: API key is ALWAYS sent via `x-goog-api-key` header, NEVER in URL query parameters,
  * and NEVER written to logs or error messages.
@@ -25,13 +25,33 @@ internal class GeminiSubtitleTranslator(
     private val httpClient: OkHttpClient = defaultHttpClient(),
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val primaryModel: String = PRIMARY_MODEL,
-    private val fallbackModel: String = FALLBACK_MODEL,
+    private val fallbackModels: List<String> = DEFAULT_FALLBACK_MODELS,
 ) : SubtitleBatchTranslator {
+    constructor(
+        apiKeyProvider: () -> String?,
+        httpClient: OkHttpClient = defaultHttpClient(),
+        baseUrl: String = DEFAULT_BASE_URL,
+        primaryModel: String = PRIMARY_MODEL,
+        fallbackModel: String,
+    ) : this(
+        apiKeyProvider = apiKeyProvider,
+        httpClient = httpClient,
+        baseUrl = baseUrl,
+        primaryModel = primaryModel,
+        fallbackModels = listOf(fallbackModel),
+    )
+
     override val engineKind: TranslateEngineKind = TranslateEngineKind.GEMINI
 
     private val gson = Gson()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val trimmedBaseUrl = baseUrl.trimEnd('/')
+
+    @Volatile
+    private var discoveredModel: String? = null
+
+    @Volatile
+    private var discoveryAttempted: Boolean = false
 
     override suspend fun translateBatch(
         sourceLanguage: String?,
@@ -44,14 +64,47 @@ internal class GeminiSubtitleTranslator(
             ?: return@withContext BatchTranslateResult.InvalidApiKey("API Key Gemini belum diatur")
 
         val requestJson = buildRequestBody(sourceLanguage, items)
-        val firstAttempt = executeRequest(primaryModel, apiKey, requestJson, items)
-        if (firstAttempt is AttemptOutcome.ModelNotFound) {
-            return@withContext when (val fallbackAttempt = executeRequest(fallbackModel, apiKey, requestJson, items)) {
-                AttemptOutcome.ModelNotFound -> BatchTranslateResult.TransientError("Model Gemini tidak tersedia")
-                is AttemptOutcome.Completed -> fallbackAttempt.result
+        val candidates = buildList {
+            discoveredModel?.let { add(it) }
+            add(primaryModel)
+            addAll(fallbackModels)
+        }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+        for (model in candidates) {
+            when (val outcome = executeRequest(model, apiKey, requestJson, items)) {
+                AttemptOutcome.ModelNotFound -> continue
+                is AttemptOutcome.Completed -> return@withContext outcome.result
             }
         }
-        (firstAttempt as AttemptOutcome.Completed).result
+
+        if (!discoveryAttempted) {
+            discoveryAttempted = true
+            val discovered = discoverBestModel(apiKey, excludedModels = candidates.toSet())
+            if (discovered != null) {
+                discoveredModel = discovered
+                return@withContext when (val outcome = executeRequest(discovered, apiKey, requestJson, items)) {
+                    AttemptOutcome.ModelNotFound -> BatchTranslateResult.TransientError("Model Gemini tidak tersedia")
+                    is AttemptOutcome.Completed -> outcome.result
+                }
+            }
+        }
+
+        BatchTranslateResult.TransientError("Model Gemini tidak tersedia")
+    }
+
+    private fun discoverBestModel(apiKey: String, excludedModels: Set<String>): String? {
+        val request = Request.Builder()
+            .url("$trimmedBaseUrl/v1beta/models")
+            .header("x-goog-api-key", apiKey)
+            .get()
+            .build()
+        return runCatching {
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string().orEmpty()
+                selectBestDiscoveredModel(body, excludedModels)
+            }
+        }.getOrNull()
     }
 
     private sealed interface AttemptOutcome {
@@ -227,8 +280,59 @@ internal class GeminiSubtitleTranslator(
     companion object {
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com"
         const val PRIMARY_MODEL = "gemini-2.5-flash-lite"
-        const val FALLBACK_MODEL = "gemini-2.5-flash"
+        const val FALLBACK_MODEL = "gemini-flash-lite-latest"
+        val DEFAULT_FALLBACK_MODELS: List<String> = listOf(
+            "gemini-flash-lite-latest",
+            "gemini-flash-latest",
+        )
         const val DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000L
+
+        private val EXCLUDED_MODEL_TOKENS = listOf(
+            "embedding",
+            "imagen",
+            "tts",
+            "audio",
+            "veo",
+            "thinking-exp",
+        )
+
+        internal fun selectBestDiscoveredModel(
+            rawJson: String,
+            excludedModels: Set<String> = emptySet(),
+        ): String? {
+            if (rawJson.isBlank()) return null
+            val models = runCatching {
+                JsonParser.parseString(rawJson).asJsonObject.getAsJsonArray("models")
+            }.getOrNull() ?: return null
+            val excludedLower = excludedModels.map { it.lowercase() }.toSet()
+
+            val candidates = models.mapNotNull { el ->
+                if (!el.isJsonObject) return@mapNotNull null
+                val obj = el.asJsonObject
+                val rawName = runCatching { obj.get("name")?.asString }.getOrNull()?.trim() ?: return@mapNotNull null
+                val modelId = rawName.removePrefix("models/").trim()
+                val lowerId = modelId.lowercase()
+                if (modelId.isEmpty() || lowerId in excludedLower) return@mapNotNull null
+                if (!lowerId.contains("gemini")) return@mapNotNull null
+                if (EXCLUDED_MODEL_TOKENS.any { lowerId.contains(it) }) return@mapNotNull null
+
+                val supportsGenerateContent = runCatching {
+                    obj.getAsJsonArray("supportedGenerationMethods")
+                        ?.any { method -> method.isJsonPrimitive && method.asString == "generateContent" } == true
+                }.getOrDefault(false)
+                if (!supportsGenerateContent) return@mapNotNull null
+                modelId
+            }
+
+            return candidates.minByOrNull { id ->
+                val lower = id.lowercase()
+                when {
+                    lower.contains("flash-lite") -> 0
+                    lower.contains("flash") -> 1
+                    else -> 2
+                }
+            }
+        }
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)

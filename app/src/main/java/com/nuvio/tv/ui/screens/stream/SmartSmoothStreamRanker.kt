@@ -317,6 +317,19 @@ internal object SmartSmoothStreamRanker {
         return !stream.getStreamUrl().isNullOrBlank() && !stream.isTorrent()
     }
 
+    internal fun detectExplicitResolution(stream: Stream): Int? {
+        val text = combinedText(stream)
+        val parsedRes = stream.clientResolve?.stream?.raw?.parsed?.resolution
+        val probe = "${parsedRes.orEmpty()} ${stream.quality.orEmpty()} $text"
+        return when {
+            stream.qualityValue >= 2160 || RES_2160_REGEX.containsMatchIn(probe) -> 2160
+            stream.qualityValue >= 1080 || RES_1080_REGEX.containsMatchIn(probe) -> 1080
+            stream.qualityValue >= 720 || RES_720_REGEX.containsMatchIn(probe) -> 720
+            stream.qualityValue >= 480 || RES_480_REGEX.containsMatchIn(probe) -> 480
+            else -> null
+        }
+    }
+
     private fun detectResolution(
         text: String,
         quality: String?,

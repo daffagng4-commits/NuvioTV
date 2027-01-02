@@ -504,11 +504,14 @@ fun StreamScreen(
                     availableAddons = uiState.availableAddons,
                     sourceChips = uiState.sourceChips,
                     selectedAddonFilter = uiState.selectedAddonFilter,
+                    selectedQuickFilter = uiState.selectedQuickFilter,
+                    quickFilterOptions = uiState.quickFilterOptions,
                     showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                     showAddonLogo = streamBadgeSettings.showAddonLogo,
                     badgePlacement = streamBadgeSettings.badgePlacement,
                     hasBadgeRules = streamBadgeSettings.rules.hasImport,
                     onAddonFilterSelected = { viewModel.onEvent(StreamScreenEvent.OnAddonFilterSelected(it)) },
+                    onQuickFilterSelected = { viewModel.onEvent(StreamScreenEvent.OnQuickFilterSelected(it)) },
                     onRefresh = { viewModel.onEvent(StreamScreenEvent.OnRefresh) },
                     sharedStream = sharedStream,
                     partySource = partySource,
@@ -824,11 +827,14 @@ private fun RightStreamSection(
     availableAddons: List<String>,
     sourceChips: List<SourceChipItem>,
     selectedAddonFilter: String?,
+    selectedQuickFilter: StreamQuickFilter = StreamQuickFilter.ALL,
+    quickFilterOptions: List<StreamQuickFilterOption> = emptyList(),
     showFileSizeBadges: Boolean,
     showAddonLogo: Boolean,
     badgePlacement: StreamBadgePlacement,
     hasBadgeRules: Boolean = false,
     onAddonFilterSelected: (String?) -> Unit,
+    onQuickFilterSelected: (StreamQuickFilter) -> Unit = {},
     onRefresh: () -> Unit,
     sharedStream: SharedStream?,
     partySource: PartySource?,
@@ -854,6 +860,12 @@ private fun RightStreamSection(
     var firstStreamFocusRequestId by remember { mutableStateOf(0) }
     var listHasFocus by remember { mutableStateOf(false) }
     var smoothBarHasFocus by remember { mutableStateOf(false) }
+    var quickFilterHasFocus by remember { mutableStateOf(false) }
+    val quickFilterRequesters = remember { mutableMapOf<StreamQuickFilter, FocusRequester>() }
+    remember(quickFilterOptions) {
+        val valid = quickFilterOptions.mapTo(HashSet(quickFilterOptions.size)) { it.filter }
+        quickFilterRequesters.keys.retainAll(valid)
+    }
     var focusedStreamKeyInList by remember { mutableStateOf<String?>(null) }
     var userMovedFromFirstResult by remember { mutableStateOf(shouldRestoreFocusedStream) }
     var firstResultFocusAssigned by remember { mutableStateOf(shouldRestoreFocusedStream) }
@@ -912,8 +924,8 @@ private fun RightStreamSection(
         }
     }
     var trackedFirstStreamKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(firstStreamKey, selectedAddonFilter, listHasFocus, smoothBarHasFocus) {
-        if (selectedAddonFilter != null || smoothBarHasFocus) {
+    LaunchedEffect(firstStreamKey, selectedAddonFilter, selectedQuickFilter, listHasFocus, smoothBarHasFocus, quickFilterHasFocus) {
+        if (selectedAddonFilter != null || smoothBarHasFocus || quickFilterHasFocus) {
             trackedFirstStreamKey = firstStreamKey
             return@LaunchedEffect
         }
@@ -1020,6 +1032,28 @@ private fun RightStreamSection(
                     }
                 }
 
+                if (quickFilterOptions.isNotEmpty() && !isLoading && sharedStream == null) {
+                    StreamQuickFilterChips(
+                        options = quickFilterOptions,
+                        selected = selectedQuickFilter,
+                        requesters = quickFilterRequesters,
+                        onFocusChanged = { quickFilterHasFocus = it },
+                        onSelected = { filter ->
+                            userMovedFromFirstResult = true
+                            onQuickFilterSelected(filter)
+                        },
+                        onUpKey = {
+                            val idx = if (selectedAddonFilter == null) 1
+                                      else orderedAddonNames.indexOf(selectedAddonFilter) + 2
+                            requestChipFocus(idx)
+                        },
+                        onDownKey = {
+                            userMovedFromFirstResult = true
+                            firstStreamFocusRequestId += 1
+                        },
+                    )
+                }
+
                 // Streams / loading / error / empty
                 Box(
                     modifier = Modifier
@@ -1059,7 +1093,19 @@ private fun RightStreamSection(
                                 hasBadgeRules = hasBadgeRules,
                                 onAddonFilterSelected = { onAddonFilterSelectedGuarded(it) },
                                 orderedAddonNames = orderedAddonNames,
-                                onRequestChipFocus = { requestChipFocus(it) },
+                                onRequestChipFocus = { idx ->
+                                    if (quickFilterOptions.isNotEmpty()) {
+                                        val target = quickFilterRequesters[selectedQuickFilter]
+                                            ?: quickFilterRequesters[quickFilterOptions.first().filter]
+                                        if (target != null && runCatching { target.requestFocus() }.getOrDefault(false)) {
+                                            userMovedFromFirstResult = true
+                                        } else {
+                                            requestChipFocus(idx)
+                                        }
+                                    } else {
+                                        requestChipFocus(idx)
+                                    }
+                                },
                                 onUserNavigatedFromFirstResult = {
                                     userMovedFromFirstResult = true
                                 },
@@ -1482,6 +1528,78 @@ private fun StreamsList(
                         }} else null
                     )
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun StreamQuickFilterChips(
+    options: List<StreamQuickFilterOption>,
+    selected: StreamQuickFilter,
+    requesters: MutableMap<StreamQuickFilter, FocusRequester>,
+    onFocusChanged: (Boolean) -> Unit,
+    onSelected: (StreamQuickFilter) -> Unit,
+    onUpKey: () -> Unit,
+    onDownKey: () -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { onFocusChanged(it.hasFocus) }
+            .padding(top = 4.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
+        contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xs),
+    ) {
+        items(
+            items = options,
+            key = { it.filter.name },
+        ) { option ->
+            val isSelected = option.filter == selected
+            val req = remember(option.filter) {
+                requesters.getOrPut(option.filter) { FocusRequester() }
+            }
+            val label = when (option.filter) {
+                StreamQuickFilter.ALL -> stringResource(R.string.stream_quick_filter_all, option.count)
+                StreamQuickFilter.UHD_4K -> stringResource(R.string.stream_quick_filter_4k, option.count)
+                StreamQuickFilter.FHD_1080P -> stringResource(R.string.stream_quick_filter_1080p, option.count)
+                StreamQuickFilter.LIGHT_20MBPS -> stringResource(R.string.stream_quick_filter_light_20mbps, option.count)
+            }
+            Card(
+                onClick = { onSelected(option.filter) },
+                modifier = Modifier
+                    .focusRequester(req)
+                    .onKeyEvent { event ->
+                        if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
+                        when (event.key) {
+                            Key.DirectionUp -> {
+                                onUpKey()
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                onDownKey()
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                colors = CardDefaults.colors(
+                    containerColor = if (isSelected) NuvioTheme.colors.Secondary else NuvioTheme.colors.BackgroundElevated,
+                    focusedContainerColor = Color.White,
+                ),
+                shape = CardDefaults.shape(RoundedCornerShape(999.dp)),
+                scale = CardDefaults.scale(focusedScale = 1.03f),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = if (isSelected) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextPrimary,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
             }
         }
     }

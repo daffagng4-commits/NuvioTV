@@ -70,7 +70,89 @@ class GeminiSubtitleTranslatorTest {
             val firstReq = server.takeRequest()
             val secondReq = server.takeRequest()
             assertTrue(firstReq.path.orEmpty().contains("gemini-2.5-flash-lite"))
-            assertTrue(secondReq.path.orEmpty().contains("gemini-2.5-flash:"))
+            assertTrue(secondReq.path.orEmpty().contains("gemini-flash-lite-latest:"))
+        }
+    }
+
+    @Test
+    fun fallsBackAcrossOrderedListAndDiscoversBestModelOnceOnAll404() = runBlocking {
+        MockWebServer().use { server ->
+            val modelsJson = """
+                {
+                  "models": [
+                    {"name": "models/text-embedding-004", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-2.5-flash-preview-tts", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-3.0-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-3.0-flash-lite", "supportedGenerationMethods": ["generateContent"]}
+                  ]
+                }
+            """.trimIndent()
+            // Batch 1: primary + 2 fallbacks 404 -> discovery -> retry succeeds with gemini-3.0-flash-lite
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(200).setBody(modelsJson))
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"candidates":[{"content":{"parts":[{"text":"[{\"i\":0,\"t\":\"Halo\"}]"}]}}]}""",
+                ),
+            )
+            // Batch 2: uses cached discovered model directly without calling /v1beta/models again
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"candidates":[{"content":{"parts":[{"text":"[{\"i\":0,\"t\":\"Dunia\"}]"}]}}]}""",
+                ),
+            )
+
+            val fakeKey = "TEST_KEY_PLACEHOLDER_0123456789"
+            val translator = GeminiSubtitleTranslator(
+                apiKeyProvider = { fakeKey },
+                baseUrl = server.url("/").toString(),
+            )
+            val first = translator.translateBatch("en", listOf(0 to "Hello"))
+            assertTrue(first is BatchTranslateResult.Success)
+            assertEquals("Halo", (first as BatchTranslateResult.Success).translations[0])
+
+            val second = translator.translateBatch("en", listOf(0 to "World"))
+            assertTrue(second is BatchTranslateResult.Success)
+            assertEquals("Dunia", (second as BatchTranslateResult.Success).translations[0])
+
+            val req1 = server.takeRequest()
+            val req2 = server.takeRequest()
+            val req3 = server.takeRequest()
+            val discoverReq = server.takeRequest()
+            val retryReq = server.takeRequest()
+            val cachedReq = server.takeRequest()
+
+            assertTrue(req1.path.orEmpty().contains("gemini-2.5-flash-lite:"))
+            assertTrue(req2.path.orEmpty().contains("gemini-flash-lite-latest:"))
+            assertTrue(req3.path.orEmpty().contains("gemini-flash-latest:"))
+            assertEquals("/v1beta/models", discoverReq.path)
+            assertEquals(fakeKey, discoverReq.getHeader("x-goog-api-key"))
+            assertFalse(discoverReq.path.orEmpty().contains("key="))
+            assertTrue(retryReq.path.orEmpty().contains("gemini-3.0-flash-lite:"))
+            assertTrue(cachedReq.path.orEmpty().contains("gemini-3.0-flash-lite:"))
+        }
+    }
+
+    @Test
+    fun discoveryFailureReturnsTransientErrorAndIsNotRepeated() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(500))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(404))
+
+            val translator = GeminiSubtitleTranslator(
+                apiKeyProvider = { "TEST_KEY_PLACEHOLDER_0123456789" },
+                baseUrl = server.url("/").toString(),
+            )
+            assertTrue(translator.translateBatch("en", listOf(0 to "One")) is BatchTranslateResult.TransientError)
+            assertTrue(translator.translateBatch("en", listOf(0 to "Two")) is BatchTranslateResult.TransientError)
+            assertEquals(7, server.requestCount)
         }
     }
 

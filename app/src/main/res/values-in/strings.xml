@@ -3654,5 +3654,9 @@
     <string name="manual_input_xtream_pass_label">Password</string>
     <string name="manual_input_tmdb_key_label">TMDB API Key</string>
     <string name="manual_input_gemini_key_label">Gemini API Key</string>
+    <string name="stream_quick_filter_all">Semua (%1$d)</string>
+    <string name="stream_quick_filter_4k">4K (%1$d)</string>
+    <string name="stream_quick_filter_1080p">1080p (%1$d)</string>
+    <string name="stream_quick_filter_light_20mbps">&#8804; 20 Mbps (%1$d)</string>
 
 </resources>
