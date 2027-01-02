@@ -3836,4 +3836,16 @@
     <string name="companion_hub_toast_visuals_updated">Poster/Badge updated from Companion Hub</string>
     <string name="companion_hub_toast_backup_restored">Backup restored from Companion Hub</string>
     <string name="companion_hub_toast_revoked">All paired phones revoked</string>
+    <string name="sleep_timer_title">Sleep Timer</string>
+    <string name="sleep_timer_subtitle">Pause playback and return to Home automatically</string>
+    <string name="sleep_timer_off">Off</string>
+    <string name="sleep_timer_minutes_format">%1$d min</string>
+    <string name="sleep_timer_end_of_episode">End of episode</string>
+    <string name="sleep_timer_badge_eoe">End of Ep</string>
+    <string name="sleep_timer_warning_text">Sleep timer: %1$s left</string>
+    <string name="sleep_timer_extend_15m">+15 min</string>
+    <string name="sleep_timer_cancel">Cancel</string>
+    <string name="playback_oled_pause_dimmer_title">OLED Pause Dimmer</string>
+    <string name="playback_oled_pause_dimmer_sub">Dim static pause screen after 90s to protect OLED panels</string>
+    <string name="oled_pause_dimmer_hint">Paused · Press any key to wake</string>
 </resources>

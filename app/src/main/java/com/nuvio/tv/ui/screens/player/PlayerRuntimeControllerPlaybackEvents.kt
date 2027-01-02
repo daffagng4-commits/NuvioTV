@@ -1666,12 +1666,16 @@ internal fun PlayerRuntimeController.cancelPauseOverlay() {
 }
 
 fun PlayerRuntimeController.onUserInteraction() {
+    if (_uiState.value.showOledPauseDimmer) {
+        wakeOledPauseDimmer()
+    }
     if (_uiState.value.showPauseOverlay) {
         cancelPauseOverlay()
         showControlsTemporarily()
     } else if (pauseOverlayJob != null && !_uiState.value.isPlaying && userPausedManually) {
         schedulePauseOverlay()
     }
+    evaluateOledPauseDimmerState()
 }
 
 fun PlayerRuntimeController.hideControls() {
@@ -1999,7 +2003,12 @@ fun PlayerRuntimeController.onEvent(
                 )
             }
             contentId?.takeIf { it.isNotBlank() }?.let { id ->
-                scope.launch { trackPreferenceDataStore.savePlaybackSpeed(id, event.speed) }
+                if (SeriesPlaybackSpeedStore.isEpisodicPlayback(contentType, currentSeason, currentEpisode)) {
+                    SeriesPlaybackSpeedStore.get(context).saveSpeed(id, event.speed)
+                    scope.launch { trackPreferenceDataStore.savePlaybackSpeed(id, event.speed) }
+                } else {
+                    scope.launch { trackPreferenceDataStore.savePlaybackSpeed(id, null) }
+                }
             }
             publishPartyPlayback(rate = event.speed)
         }
@@ -2232,6 +2241,37 @@ fun PlayerRuntimeController.onEvent(
         PlayerEvent.OnToggleSubtitleTranslateToId -> {
             toggleManualSubtitleTranslation()
         }
+        PlayerEvent.OnShowSleepTimerDialog -> {
+            _uiState.update {
+                it.copy(
+                    showSleepTimerDialog = true,
+                    showAudioOverlay = false,
+                    showSubtitleOverlay = false,
+                    showSubtitleStylePanel = false,
+                    showMoreDialog = false,
+                    showSubtitleTimingDialog = false,
+                    showSubtitleDelayOverlay = false,
+                    showSpeedDialog = false,
+                    showControls = true
+                )
+            }
+        }
+        PlayerEvent.OnDismissSleepTimerDialog -> {
+            _uiState.update { it.copy(showSleepTimerDialog = false) }
+            scheduleHideControls()
+        }
+        is PlayerEvent.OnSetSleepTimer -> {
+            setSleepTimerMode(event.mode)
+        }
+        PlayerEvent.OnExtendSleepTimer15Min -> {
+            extendSleepTimer15Min()
+        }
+        PlayerEvent.OnCancelSleepTimer -> {
+            cancelSleepTimer()
+        }
+        PlayerEvent.OnWakeOledPauseDimmer -> {
+            wakeOledPauseDimmer()
+        }
         PlayerEvent.OnDismissTransientOverlay -> {
             _uiState.update {
                 it.copy(
@@ -2241,6 +2281,7 @@ fun PlayerRuntimeController.onEvent(
                     showSubtitleStylePanel = false,
                     showSubtitleTimingDialog = false,
                     showSpeedDialog = false,
+                    showSleepTimerDialog = false,
                     showDiscTitlesDialog = false,
                     showSubtitleDelayOverlay = false,
                     showMoreDialog = false

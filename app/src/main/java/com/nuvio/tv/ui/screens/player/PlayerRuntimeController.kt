@@ -376,6 +376,20 @@ class PlayerRuntimeController(
                     com.nuvio.tv.core.recommendations.TvRecommendationManager.isPlaybackActive.value = isPlaying
                 }
         }
+        scope.launch {
+            _uiState
+                .map {
+                    listOf(
+                        it.oledPauseDimmerEnabled,
+                        it.isPlaying,
+                        it.isBuffering,
+                        it.error != null,
+                        hasBlockingModalForOledDimmer(it),
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { evaluateOledPauseDimmerState() }
+        }
     }
 
     internal fun consumePendingExitReason() {
@@ -468,6 +482,10 @@ class PlayerRuntimeController(
     internal var stallRebuildPositionMs: Long = 0L
     internal var seekSourceLogJob: Job? = null
     internal var hideControlsJob: Job? = null
+    internal var sleepTimerJob: Job? = null
+    internal var sleepTimerSnapshot: SleepTimerSnapshot = SleepTimerSnapshot()
+    internal var oledPauseDimmerJob: Job? = null
+    internal var oledDimmerArmedAtElapsedMs: Long? = null
     internal var hideSeekOverlayJob: Job? = null
     internal var watchProgressSaveJob: Job? = null
     internal var seekProgressSyncJob: Job? = null
@@ -953,6 +971,10 @@ class PlayerRuntimeController(
     }
 
     fun onCleared() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        oledPauseDimmerJob?.cancel()
+        oledPauseDimmerJob = null
         resetIptvReconnectState()
         IptvLiveSessionHolder.clear()
         stopMidPlaybackStallWatchdog()

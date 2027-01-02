@@ -69,6 +69,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClosedCaption
@@ -385,6 +386,7 @@ fun PlayerScreen(
     }
 
     var lastPlayerBackPressElapsedMs by remember { mutableStateOf<Long?>(null) }
+    var oledDimmerConsumeKeyUpCode by remember { mutableStateOf<Int?>(null) }
     val handleBackPress = handleBackPress@{
         if (externalHandoffInProgress) return@handleBackPress
         if (postPlayRecommendationState.canReturnToPlayer && !uiState.playbackEnded) {
@@ -453,6 +455,8 @@ fun PlayerScreen(
             viewModel.onEvent(PlayerEvent.OnDismissSkipIntro)
         } else if (uiState.postPlayMode is PostPlayMode.StillWatching) {
             viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
+        } else if (uiState.showSleepTimerDialog) {
+            viewModel.onEvent(PlayerEvent.OnDismissSleepTimerDialog)
         } else if (uiState.showIptvChannelDrawer) {
             viewModel.onEvent(PlayerEvent.OnDismissIptvChannelDrawer)
         } else if (uiState.showDroppedFramePrompt) {
@@ -482,6 +486,10 @@ fun PlayerScreen(
     }
 
     BackHandler {
+        if (uiState.showOledPauseDimmer) {
+            viewModel.onEvent(PlayerEvent.OnWakeOledPauseDimmer)
+            return@BackHandler
+        }
         handleBackPress()
     }
 
@@ -500,6 +508,16 @@ fun PlayerScreen(
             !shouldConfirmNextEpisodeOnEnd &&
             explicitReason == null
         when {
+            explicitReason == PlayerExitReason.SleepTimer -> {
+                viewModel.stopAndRelease()
+                val cb = currentOnPlaybackEnded
+                if (cb != null) {
+                    cb(null, null, null, PlayerExitReason.SleepTimer)
+                } else {
+                    currentOnBackPress(uiState.currentVideoId, null, null, false, false)
+                }
+                viewModel.consumePendingExitReason()
+            }
             explicitReason == PlayerExitReason.StillWatchingPrompt -> {
                 viewModel.stopAndRelease()
                 val cb = currentOnPlaybackEnded
@@ -518,6 +536,16 @@ fun PlayerScreen(
                 viewModel.consumePendingExitReason()
             }
             shouldDispatchNatural -> {
+                if (uiState.sleepTimerMode == SleepTimerMode.END_OF_EPISODE) {
+                    viewModel.stopAndRelease()
+                    val cb = currentOnPlaybackEnded
+                    if (cb != null) {
+                        cb(null, null, null, PlayerExitReason.SleepTimer)
+                    } else {
+                        currentOnBackPress(uiState.currentVideoId, null, null, false, false)
+                    }
+                    return@LaunchedEffect
+                }
                 viewModel.stopAndRelease()
                 val next = uiState.nextEpisode?.takeIf {
                     it.hasAired && !(it.released.isNullOrBlank() && it.available == false)
@@ -761,6 +789,21 @@ fun PlayerScreen(
             .focusRequester(containerFocusRequester)
             .focusable(enabled = uiState.error == null)
             .onPreviewKeyEvent { keyEvent ->
+                val dimmerResult = OledPauseDimmerPolicy.handleKeyEvent(
+                    dimmerActive = uiState.showOledPauseDimmer,
+                    pendingConsumeKeyUpCode = oledDimmerConsumeKeyUpCode,
+                    keyCode = keyEvent.nativeKeyEvent.keyCode,
+                    isActionDown = keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN,
+                    isActionUp = keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP,
+                )
+                oledDimmerConsumeKeyUpCode = dimmerResult.nextPendingConsumeKeyUpCode
+                if (dimmerResult.shouldWake) {
+                    viewModel.onEvent(PlayerEvent.OnWakeOledPauseDimmer)
+                }
+                if (dimmerResult.consumed) {
+                    return@onPreviewKeyEvent true
+                }
+
                 // Consume the confirm KEY_UP that opened the subtitle timing dialog before
                 // the newly focused "Sync" button can treat it as a second click. Preview
                 // is required: after open, focus moves into the dialog so onKeyEvent on
@@ -2441,6 +2484,27 @@ fun PlayerScreen(
                 brightness = uiState.playerControlsBrightness
             )
         }
+
+        if (uiState.showSleepTimerDialog) {
+            SleepTimerSelectionDialog(
+                currentMode = uiState.sleepTimerMode,
+                isLive = uiState.isLive,
+                onSelectMode = { viewModel.onEvent(PlayerEvent.OnSetSleepTimer(it)) },
+                onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissSleepTimerDialog) },
+            )
+        }
+
+        SleepTimerWarningBanner(
+            visible = uiState.showSleepTimerWarning && !uiState.showOledPauseDimmer,
+            remainingMs = uiState.sleepTimerRemainingMs,
+            onExtend15Min = { viewModel.onEvent(PlayerEvent.OnExtendSleepTimer15Min) },
+            onCancel = { viewModel.onEvent(PlayerEvent.OnCancelSleepTimer) },
+            modifier = Modifier.align(Alignment.TopEnd),
+        )
+
+        OledPauseDimmerOverlay(
+            visible = uiState.showOledPauseDimmer,
+        )
     }
 }
 
@@ -3560,6 +3624,14 @@ private fun PlayerControlsOverlay(
                         )
                     }
 
+                    if (uiState.sleepTimerMode != SleepTimerMode.OFF) {
+                        SleepTimerBadgePill(
+                            mode = uiState.sleepTimerMode,
+                            remainingMs = uiState.sleepTimerRemainingMs,
+                            onClick = { viewModel.onEvent(PlayerEvent.OnShowSleepTimerDialog) },
+                        )
+                    }
+
                     if (!isLivePlayback) {
                         PlaybackSpeedControlButton(
                             speed = uiState.playbackSpeed,
@@ -3616,6 +3688,14 @@ private fun PlayerControlsOverlay(
                                     onFocused = onResetHideTimer
                                 )
                             }
+                            ControlButton(
+                                icon = Icons.Default.Bedtime,
+                                contentDescription = stringResource(R.string.sleep_timer_title),
+                                onClick = { viewModel.onEvent(PlayerEvent.OnShowSleepTimerDialog) },
+                                upFocusRequester = progressUpTarget,
+                                onDownKey = onHideControls,
+                                onFocused = onResetHideTimer
+                            )
                             ControlButton(
                                 icon = Icons.Default.Info,
                                 contentDescription = stringResource(R.string.cd_stream_info),

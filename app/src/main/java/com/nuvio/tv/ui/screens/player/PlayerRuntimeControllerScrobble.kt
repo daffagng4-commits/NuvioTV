@@ -95,8 +95,17 @@ internal fun PlayerRuntimeController.preparePlaybackBeforeStart(
             )
         }
         contentId?.takeIf { it.isNotBlank() }?.let { id ->
-            trackPreferenceDataStore.loadPlaybackSpeed(id)?.let { speed ->
-                _uiState.update { it.copy(playbackSpeed = speed) }
+            if (SeriesPlaybackSpeedStore.isEpisodicPlayback(contentType, currentSeason, currentEpisode)) {
+                val seriesStore = SeriesPlaybackSpeedStore.get(context)
+                val savedSeriesSpeed = seriesStore.loadSpeed(id)
+                    ?: trackPreferenceDataStore.loadPlaybackSpeed(id)?.also { legacy ->
+                        seriesStore.saveSpeed(id, legacy)
+                    }
+                if (savedSeriesSpeed != null) {
+                    _uiState.update { it.copy(playbackSpeed = savedSeriesSpeed) }
+                }
+            } else {
+                _uiState.update { it.copy(playbackSpeed = 1f) }
             }
         }
         // Load saved watch progress BEFORE player init.

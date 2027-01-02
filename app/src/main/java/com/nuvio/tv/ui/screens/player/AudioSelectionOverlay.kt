@@ -670,6 +670,52 @@ private fun AudioControlsContent(
                 }
             }
 
+            if (isAmplificationAvailable) {
+                val quickBoostPresets = listOf(0, 3, 6, 9).map { it.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB) }.distinct()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    quickBoostPresets.forEach { presetDb ->
+                        val isPresetActive = currentDb == presetDb
+                        Card(
+                            onClick = {
+                                onAmplificationChange(presetDb, AudioControlFocusTarget.AmpPlus)
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = CardDefaults.colors(
+                                containerColor = if (isPresetActive) NuvioTheme.colors.Secondary else Color.Transparent,
+                                focusedContainerColor = NuvioTheme.colors.FocusBackground
+                            ),
+                            shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+                            border = CardDefaults.border(
+                                border = Border(
+                                    border = BorderStroke(NuvioTheme.spacing.xxs, Color.White.copy(alpha = 0.18f)),
+                                    shape = RoundedCornerShape(NuvioTheme.radii.md)
+                                ),
+                                focusedBorder = Border(
+                                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                                    shape = RoundedCornerShape(NuvioTheme.radii.md)
+                                )
+                            ),
+                            scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+                        ) {
+                            Text(
+                                text = if (presetDb == 0) "0 dB" else "+${presetDb} dB",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isPresetActive) NuvioTheme.colors.OnSecondary else Color.White,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
             if (isNightModeAvailable && isCenterMixAvailable) {
                 val currentPreset = AudioSoundPreset.matchingPreset(nightMode, currentCenterMixDb)
                 val presetLabel = when (currentPreset) {

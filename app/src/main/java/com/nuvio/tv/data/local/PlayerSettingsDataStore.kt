@@ -390,6 +390,7 @@ data class PlayerSettings(
     val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL,
     val easyModeEnabled: Boolean = false,
     val confirmBackToExitEnabled: Boolean = true,
+    val oledPauseDimmerEnabled: Boolean = true,
     val scheduledNightModeEnabled: Boolean = false,
     val scheduledNightModeStartHour: Int = 22,
     val scheduledNightModeEndHour: Int = 6,
@@ -747,6 +748,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlayModeKey = stringPreferencesKey("stream_auto_play_mode")
     private val easyModeEnabledKey = booleanPreferencesKey("easy_mode_enabled")
     private val confirmBackToExitEnabledKey = booleanPreferencesKey("confirm_back_to_exit_enabled")
+    private val oledPauseDimmerEnabledKey = booleanPreferencesKey("oled_pause_dimmer_enabled")
     private val scheduledNightModeEnabledKey = booleanPreferencesKey("scheduled_night_mode_enabled")
     private val scheduledNightModeStartHourKey = intPreferencesKey("scheduled_night_mode_start_hour")
     private val scheduledNightModeEndHourKey = intPreferencesKey("scheduled_night_mode_end_hour")
@@ -1175,6 +1177,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 } ?: StreamAutoPlayMode.MANUAL,
                 easyModeEnabled = prefs[easyModeEnabledKey] ?: false,
                 confirmBackToExitEnabled = prefs[confirmBackToExitEnabledKey] ?: true,
+                oledPauseDimmerEnabled = prefs[oledPauseDimmerEnabledKey] ?: true,
                 scheduledNightModeEnabled = prefs[scheduledNightModeEnabledKey] ?: false,
                 scheduledNightModeStartHour = (prefs[scheduledNightModeStartHourKey] ?: 22).coerceIn(0, 23),
                 scheduledNightModeEndHour = (prefs[scheduledNightModeEndHourKey] ?: 6).coerceIn(0, 23),
@@ -1591,6 +1594,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setConfirmBackToExitEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[confirmBackToExitEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setOledPauseDimmerEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[oledPauseDimmerEnabledKey] = enabled
         }
     }
 

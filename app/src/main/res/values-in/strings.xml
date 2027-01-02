@@ -3629,5 +3629,17 @@
     <string name="companion_hub_toast_visuals_updated">Poster/Badge diperbarui dari Companion Hub</string>
     <string name="companion_hub_toast_backup_restored">Backup dipulihkan dari Companion Hub</string>
     <string name="companion_hub_toast_revoked">Semua HP yang terhubung telah dicabut</string>
+    <string name="sleep_timer_title">Sleep Timer</string>
+    <string name="sleep_timer_subtitle">Jeda pemutaran dan kembali ke Beranda otomatis</string>
+    <string name="sleep_timer_off">Mati</string>
+    <string name="sleep_timer_minutes_format">%1$d mnt</string>
+    <string name="sleep_timer_end_of_episode">Akhir episode</string>
+    <string name="sleep_timer_badge_eoe">Akhir Ep</string>
+    <string name="sleep_timer_warning_text">Sleep timer: sisa %1$s</string>
+    <string name="sleep_timer_extend_15m">+15 mnt</string>
+    <string name="sleep_timer_cancel">Batal</string>
+    <string name="playback_oled_pause_dimmer_title">Redup Jeda OLED</string>
+    <string name="playback_oled_pause_dimmer_sub">Redupkan layar jeda statis setelah 90 detik untuk lindungi panel OLED</string>
+    <string name="oled_pause_dimmer_hint">Dijeda · Tekan tombol mana saja untuk bangun</string>
 
 </resources>

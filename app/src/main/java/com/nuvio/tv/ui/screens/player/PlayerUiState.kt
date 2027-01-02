@@ -26,7 +26,8 @@ import kotlin.math.abs
 import kotlin.math.round
 
 enum class PlayerExitReason {
-    StillWatchingPrompt
+    StillWatchingPrompt,
+    SleepTimer
 }
 
 enum class PlaybackIssueReportStatus {
@@ -142,6 +143,12 @@ data class PlayerUiState(
     val subtitleManualSyncAnchor1CueMs: Long? = null,
     val subtitleManualSyncActiveLabel: String? = null,
     val showSpeedDialog: Boolean = false,
+    val showSleepTimerDialog: Boolean = false,
+    val sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,
+    val sleepTimerRemainingMs: Long? = null,
+    val showSleepTimerWarning: Boolean = false,
+    val oledPauseDimmerEnabled: Boolean = true,
+    val showOledPauseDimmer: Boolean = false,
     val showDiscTitlesDialog: Boolean = false,
     /** A Blu-ray's titles, when the stream is one clip of a disc with more than one. */
     val discTitles: List<DiscTitle> = emptyList(),
@@ -429,6 +436,12 @@ sealed class PlayerEvent {
     data class OnAdjustSubtitleDelay(val deltaMs: Int, val showOverlay: Boolean = true) : PlayerEvent()
     data class OnResetSubtitleDelay(val showOverlay: Boolean = true) : PlayerEvent()
     data object OnShowSpeedDialog : PlayerEvent()
+    data object OnShowSleepTimerDialog : PlayerEvent()
+    data object OnDismissSleepTimerDialog : PlayerEvent()
+    data class OnSetSleepTimer(val mode: SleepTimerMode) : PlayerEvent()
+    data object OnExtendSleepTimer15Min : PlayerEvent()
+    data object OnCancelSleepTimer : PlayerEvent()
+    data object OnWakeOledPauseDimmer : PlayerEvent()
     data object OnShowDiscTitles : PlayerEvent()
     data class OnSelectDiscTitle(val name: String) : PlayerEvent()
     data object OnShowMoreDialog : PlayerEvent()

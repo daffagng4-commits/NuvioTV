@@ -1178,7 +1178,15 @@ private fun PlaybackNavHost(
                             popUpTo(Screen.Player.route) { inclusive = true }
                         }
                     } else {
-                        if (exitReason == PlayerExitReason.StillWatchingPrompt) {
+                        if (exitReason == PlayerExitReason.SleepTimer) {
+                            val poppedHome = navController.popBackStack(Screen.Home.route, inclusive = false)
+                            if (!poppedHome) {
+                                navController.navigate(Screen.Home.route) {
+                                    popUpTo(Screen.Player.route) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        } else if (exitReason == PlayerExitReason.StillWatchingPrompt) {
                             val detailEntry = navController.currentBackStack.value
                                 .lastOrNull { it.destination.route?.startsWith("detail/") == true }
                             if (detailEntry != null) {

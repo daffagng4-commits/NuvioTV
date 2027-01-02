@@ -181,6 +181,13 @@ internal fun PlaybackPlayerInterfaceSection(
         enabled = internalPlayer
     )
     SettingsToggleRow(
+        title = stringResource(R.string.playback_oled_pause_dimmer_title),
+        subtitle = stringResource(R.string.playback_oled_pause_dimmer_sub),
+        checked = settings.oledPauseDimmerEnabled,
+        onToggle = { onUpdate { setOledPauseDimmerEnabled(!settings.oledPauseDimmerEnabled) } },
+        enabled = internalPlayer
+    )
+    SettingsToggleRow(
         title = stringResource(R.string.playback_osd_clock),
         subtitle = stringResource(R.string.playback_show_clock_sub),
         checked = settings.osdClockEnabled,

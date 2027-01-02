@@ -149,6 +149,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setConfirmBackToExitEnabled(enabled)
     }
 
+    suspend fun setOledPauseDimmerEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setOledPauseDimmerEnabled(enabled)
+    }
+
     suspend fun setScheduledNightModeEnabled(enabled: Boolean) {
         playerSettingsDataStore.setScheduledNightModeEnabled(enabled)
     }
