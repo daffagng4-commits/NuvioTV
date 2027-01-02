@@ -32,6 +32,8 @@ data class UpdateUiState(
     val isUpdateAvailable: Boolean = false,
     val isDownloading: Boolean = false,
     val downloadProgress: Float? = null,
+    val downloadedBytes: Long? = null,
+    val totalDownloadBytes: Long? = null,
     val downloadedApkPath: String? = null,
     val showBanner: Boolean = false,
     val showUnknownSourcesDialog: Boolean = false,
@@ -62,8 +64,10 @@ class UpdateViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(UpdateUiState())
     val uiState: StateFlow<UpdateUiState> = _uiState.asStateFlow()
     private var updateCheckJob: Job? = null
+    private var downloadJob: Job? = null
 
     init {
+        observeActiveDownload()
         viewModelScope.launch {
             val enabled = updatePreferences.updateBannerEnabled.first()
             val channel = updatePreferences.getOrInitializeUpdateChannel()
@@ -127,13 +131,16 @@ class UpdateViewModel @Inject constructor(
                         updateTag = update.tag
                     )
 
+                    val active = downloadStore.activeDownload.value?.takeIf { remoteNewer && it.tag == update.tag }
                     _uiState.update { state ->
                         state.copy(
                             isChecking = false,
                             update = update.takeIf { remoteNewer },
                             isUpdateAvailable = remoteNewer,
-                            isDownloading = false,
-                            downloadProgress = null,
+                            isDownloading = active != null,
+                            downloadProgress = active?.fraction,
+                            downloadedBytes = active?.downloadedBytes,
+                            totalDownloadBytes = active?.totalBytes,
                             downloadedApkPath = downloadedFile?.absolutePath
                                 ?: state.downloadedApkPath.takeIf { remoteNewer && state.update?.tag == update.tag },
                             showBanner = shouldShow || installedUpdate != null,
@@ -156,6 +163,8 @@ class UpdateViewModel @Inject constructor(
                             isUpdateAvailable = false,
                             isDownloading = false,
                             downloadProgress = null,
+                            downloadedBytes = null,
+                            totalDownloadBytes = null,
                             downloadedApkPath = null,
                             showBanner = it.installedUpdate != null,
                             showUnknownSourcesDialog = false,
@@ -231,6 +240,8 @@ class UpdateViewModel @Inject constructor(
         if (state.updateChannel == channel) return
 
         updateCheckJob?.cancel()
+        downloadJob?.cancel()
+        downloadJob = null
         UpdateJobService.cancelIdleInstall(context)
         _uiState.update {
             it.copy(
@@ -240,6 +251,8 @@ class UpdateViewModel @Inject constructor(
                 isUpdateAvailable = false,
                 isDownloading = false,
                 downloadProgress = null,
+                downloadedBytes = null,
+                totalDownloadBytes = null,
                 downloadedApkPath = null,
                 showBanner = false,
                 showUnknownSourcesDialog = false,
@@ -256,27 +269,67 @@ class UpdateViewModel @Inject constructor(
         }
     }
 
+    private fun observeActiveDownload() {
+        viewModelScope.launch {
+            downloadStore.activeDownload.collect { active ->
+                if (active != null) {
+                    val currentTag = _uiState.value.update?.tag
+                    if (active.tag == currentTag) {
+                        _uiState.update {
+                            it.copy(
+                                isDownloading = true,
+                                downloadProgress = active.fraction,
+                                downloadedBytes = active.downloadedBytes,
+                                totalDownloadBytes = active.totalBytes,
+                                errorMessage = null,
+                            )
+                        }
+                    }
+                } else {
+                    val snapshot = _uiState.value
+                    val currentUpdate = snapshot.update
+                    if (snapshot.isDownloading && downloadJob?.isActive != true && currentUpdate != null) {
+                        val downloadedFile = withContext(Dispatchers.IO) {
+                            downloadStore.downloadedFileFor(currentUpdate)
+                        }
+                        _uiState.update { state ->
+                            if (state.update?.tag == currentUpdate.tag && downloadJob?.isActive != true) {
+                                state.copy(
+                                    isDownloading = false,
+                                    downloadProgress = null,
+                                    downloadedBytes = null,
+                                    totalDownloadBytes = null,
+                                    downloadedApkPath = downloadedFile?.absolutePath ?: state.downloadedApkPath,
+                                )
+                            } else {
+                                state
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun downloadUpdate() {
         val update = _uiState.value.update ?: return
+        if (downloadJob?.isActive == true) return
 
-        viewModelScope.launch {
+        downloadJob = viewModelScope.launch {
+            val active = downloadStore.activeDownload.value?.takeIf { it.tag == update.tag }
             _uiState.update {
                 it.copy(
                     isDownloading = true,
-                    downloadProgress = 0f,
+                    downloadProgress = active?.fraction,
+                    downloadedBytes = active?.downloadedBytes,
+                    totalDownloadBytes = active?.totalBytes ?: update.assetSizeBytes,
                     errorMessage = null
                 )
             }
 
+            // Progress updates flow from downloadStore.activeDownload even while awaiting UpdateJobService's mutex.
             val result = withContext(Dispatchers.IO) {
-                downloadStore.download(update) { downloaded, total ->
-                    val progress = if (total != null && total > 0) {
-                        (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        null
-                    }
-                    _uiState.update { it.copy(downloadProgress = progress) }
-                }
+                downloadStore.download(update)
             }
 
             result
@@ -285,6 +338,8 @@ class UpdateViewModel @Inject constructor(
                         it.copy(
                             isDownloading = false,
                             downloadProgress = null,
+                            downloadedBytes = null,
+                            totalDownloadBytes = null,
                             downloadedApkPath = file.absolutePath,
                             errorMessage = null
                         )
@@ -296,6 +351,8 @@ class UpdateViewModel @Inject constructor(
                         it.copy(
                             isDownloading = false,
                             downloadProgress = null,
+                            downloadedBytes = null,
+                            totalDownloadBytes = null,
                             downloadedApkPath = null,
                             errorMessage = error.message ?: context.getString(R.string.update_error_download_failed),
                             showBanner = true

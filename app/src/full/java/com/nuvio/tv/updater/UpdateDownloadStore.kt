@@ -7,9 +7,23 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+data class UpdateDownloadProgress(
+    val tag: String,
+    val downloadedBytes: Long,
+    val totalBytes: Long?,
+) {
+    val fraction: Float?
+        get() = totalBytes?.takeIf { it > 0L }?.let {
+            (downloadedBytes.toFloat() / it.toFloat()).coerceIn(0f, 1f)
+        }
+}
 
 /**
  * Keeps the downloaded update APK in app storage and remembers which release it belongs to, so a download made in the
@@ -26,6 +40,8 @@ class UpdateDownloadStore @Inject constructor(
 
     // The banner and the background job can ask for the same download; the second one waits and reuses the file.
     private val downloadMutex = Mutex()
+    private val _activeDownload = MutableStateFlow<UpdateDownloadProgress?>(null)
+    val activeDownload: StateFlow<UpdateDownloadProgress?> = _activeDownload.asStateFlow()
 
     fun destinationFor(update: AppUpdate): File {
         val safeName = update.assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -55,11 +71,25 @@ class UpdateDownloadStore @Inject constructor(
     ): Result<File> = downloadMutex.withLock {
         downloadedFileFor(update)?.let { return@withLock Result.success(it) }
         val destination = destinationFor(update)
-        apkDownloader.download(update.assetUrl, destination, onProgress)
-            .onSuccess { file ->
+        try {
+            apkDownloader.download(
+                url = update.assetUrl,
+                destinationFile = destination,
+                fallbackTotalBytes = update.assetSizeBytes,
+            ) { downloaded, total ->
+                _activeDownload.value = UpdateDownloadProgress(
+                    tag = update.tag,
+                    downloadedBytes = downloaded,
+                    totalBytes = total,
+                )
+                onProgress(downloaded, total)
+            }.onSuccess { file ->
                 updatesDir.listFiles()?.filter { it != file }?.forEach { it.delete() }
                 updatePreferences.setDownloadedUpdate(update.tag, file.absolutePath)
             }
+        } finally {
+            _activeDownload.value = null
+        }
     }
 
     /** Drops the downloaded APK once it is installed, outdated, or no longer wanted. */

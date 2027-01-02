@@ -249,7 +249,7 @@ class TvMazeMetadataRepository internal constructor(
         val request = Request.Builder().url(url).get().build()
         okHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@use null
-            response.body.string().takeIf { it.isNotBlank() }
+            response.body?.string()?.takeIf { it.isNotBlank() }
         }
     }.getOrNull()
 

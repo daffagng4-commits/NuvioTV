@@ -372,7 +372,7 @@ class CompanionHubManager @Inject constructor(
         val req = Request.Builder().url(url).get().build()
         badgeClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalArgumentException("HTTP ${resp.code}")
-            return resp.body.string()
+            return resp.body?.string().orEmpty()
         }
     }
 

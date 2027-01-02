@@ -6,7 +6,11 @@ import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
@@ -87,22 +91,55 @@ internal fun UpdateBanner(
         animationSpec = tween(durationMillis = 180),
         label = "updateBannerProgress"
     )
+    val isIndeterminate = state.isDownloading && state.downloadProgress == null
+    val indeterminateSweep = if (isIndeterminate) {
+        val transition = rememberInfiniteTransition(label = "updateBannerIndeterminate")
+        transition.animateFloat(
+            initialValue = -0.32f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "updateBannerSweep",
+        ).value
+    } else {
+        0f
+    }
     val containerColor = NuvioTheme.colors.BackgroundElevated
     // A light accent (White, Graphite, Gold, ...) washes out the light title on a solid fill, and its dark
     // on-accent text is unreadable on the banner until the fill reaches it. Tint instead, as White always did.
     val lightAccent = NuvioTheme.colors.OnSecondary.luminance() < 0.5f
     val progressBrush = ThemeColors.getColorPalette(NuvioTheme.currentTheme).accentBrush()
     val progressAlpha = if (lightAccent) 0.18f else 1f
+    val progressTrackColor = NuvioTheme.colors.TextPrimary.copy(alpha = 0.16f)
     val dividerColor = NuvioTheme.colors.Border
     var bannerHasFocus by remember { mutableStateOf(false) }
     val subtitle = when {
         isInstalledUpdate -> stringResource(R.string.update_installed_automatically)
         state.errorMessage != null -> state.errorMessage
-        state.isDownloading && state.downloadProgress != null -> stringResource(
-            R.string.update_downloading_progress,
-            (state.downloadProgress * 100).toInt().coerceIn(0, 100)
-        )
-        state.isDownloading -> stringResource(R.string.update_preparing_download)
+        state.isDownloading && state.downloadProgress != null -> {
+            val base = stringResource(
+                R.string.update_downloading_progress,
+                (state.downloadProgress * 100).toInt().coerceIn(0, 100)
+            )
+            val downloaded = state.downloadedBytes
+            val total = state.totalDownloadBytes
+            if (downloaded != null && total != null && total > 0L) {
+                "$base • ${Formatter.formatShortFileSize(context, downloaded)} / ${Formatter.formatShortFileSize(context, total)}"
+            } else {
+                base
+            }
+        }
+        state.isDownloading -> {
+            val base = stringResource(R.string.update_preparing_download)
+            val downloaded = state.downloadedBytes
+            if (downloaded != null && downloaded > 0L) {
+                "$base • ${Formatter.formatShortFileSize(context, downloaded)}"
+            } else {
+                base
+            }
+        }
         // An optimized install closes the app with no installer screen left up, which reads as a crash unless said.
         state.downloadedApkPath != null && state.optimizeDuringInstall && state.optimizeDuringInstallSupported ->
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -130,11 +167,41 @@ internal fun UpdateBanner(
                         size = Size(width = size.width * progress, height = size.height)
                     )
                 }
-                drawRect(
-                    color = dividerColor,
-                    topLeft = Offset(0f, size.height - 1.dp.toPx()),
-                    size = Size(width = size.width, height = 1.dp.toPx())
-                )
+                if (state.isDownloading) {
+                    val barHeight = 3.dp.toPx()
+                    val barTop = size.height - barHeight
+                    drawRect(
+                        color = progressTrackColor,
+                        topLeft = Offset(0f, barTop),
+                        size = Size(width = size.width, height = barHeight)
+                    )
+                    if (isIndeterminate) {
+                        val segStart = (size.width * indeterminateSweep).coerceIn(0f, size.width)
+                        val segEnd = (size.width * (indeterminateSweep + 0.32f)).coerceIn(0f, size.width)
+                        val segWidth = (segEnd - segStart).coerceAtLeast(0f)
+                        if (segWidth > 0f) {
+                            drawRect(
+                                brush = progressBrush,
+                                alpha = 1f,
+                                topLeft = Offset(segStart, barTop),
+                                size = Size(width = segWidth, height = barHeight)
+                            )
+                        }
+                    } else if (progress > 0f) {
+                        drawRect(
+                            brush = progressBrush,
+                            alpha = 1f,
+                            topLeft = Offset(0f, barTop),
+                            size = Size(width = size.width * progress, height = barHeight)
+                        )
+                    }
+                } else {
+                    drawRect(
+                        color = dividerColor,
+                        topLeft = Offset(0f, size.height - 1.dp.toPx()),
+                        size = Size(width = size.width, height = 1.dp.toPx())
+                    )
+                }
             }
     ) {
         Row(
