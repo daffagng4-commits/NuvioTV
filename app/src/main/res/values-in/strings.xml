@@ -3611,5 +3611,23 @@
     <string name="player_iptv_channel_list">Daftar Channel</string>
     <string name="player_iptv_recall_chip">↩ %1$s</string>
     <string name="player_iptv_drawer_empty">Tidak ada channel di grup ini.</string>
+    <string name="companion_hub_title">Nuvio Companion Hub</string>
+    <string name="companion_hub_row_subtitle">Portal HP 1-URL untuk Cari, Addons, Poster/Badge &amp; Backup (pair 1×)</string>
+    <string name="companion_hub_dialog_subtitle">Scan 1× atau masukkan PIN 4 digit di HP, lalu Bookmark atau Add to Home Screen.</string>
+    <string name="companion_hub_qr_cd">QR Pairing Nuvio Companion Hub</string>
+    <string name="companion_hub_pin_label">PIN PAIRING</string>
+    <string name="companion_hub_status_active">Aktif di port %1$d (hanya saat aplikasi terbuka)</string>
+    <string name="companion_hub_status_off">Nonaktif</string>
+    <string name="companion_hub_paired_count">HP terhubung: %1$d</string>
+    <string name="companion_hub_tip">Hanya menyala saat Nuvio aktif di TV. Kredensial IPTV, key Gemini &amp; TMDB tidak disertakan.</string>
+    <string name="companion_hub_btn_enable">Aktifkan Hub</string>
+    <string name="companion_hub_btn_disable">Matikan Hub</string>
+    <string name="companion_hub_btn_new_pin">PIN Baru</string>
+    <string name="companion_hub_btn_revoke_all">Cabut Semua HP</string>
+    <string name="companion_hub_no_lan">Wi-Fi / LAN tidak terhubung.</string>
+    <string name="companion_hub_toast_addons_updated">Addons diperbarui dari Companion Hub</string>
+    <string name="companion_hub_toast_visuals_updated">Poster/Badge diperbarui dari Companion Hub</string>
+    <string name="companion_hub_toast_backup_restored">Backup dipulihkan dari Companion Hub</string>
+    <string name="companion_hub_toast_revoked">Semua HP yang terhubung telah dicabut</string>
 
 </resources>

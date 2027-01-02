@@ -88,6 +88,8 @@ fun AboutSettingsContent(
     val scope = rememberCoroutineScope()
     val localBackupViewModel: LocalBackupViewModel = hiltViewModel()
     val localBackupUiState by localBackupViewModel.uiState.collectAsState()
+    val companionHubViewModel: CompanionHubViewModel = hiltViewModel()
+    val companionHubUiState by companionHubViewModel.uiState.collectAsState()
     val xtreamConfigViewModel: XtreamConfigViewModel = hiltViewModel()
     val xtreamUiState by xtreamConfigViewModel.uiState.collectAsState()
     var cacheSizeLabel by remember { mutableStateOf("...") }
@@ -178,6 +180,18 @@ fun AboutSettingsContent(
                             )
 
                             SettingsActionRow(
+                                title = stringResource(R.string.companion_hub_title),
+                                subtitle = stringResource(R.string.companion_hub_row_subtitle),
+                                value = if (companionHubUiState.runtime.isRunning) {
+                                    ":${companionHubUiState.runtime.port} · ${companionHubUiState.runtime.pairedDeviceCount} HP"
+                                } else {
+                                    stringResource(R.string.companion_hub_status_off)
+                                },
+                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                onClick = { companionHubViewModel.openDialog() }
+                            )
+
+                            SettingsActionRow(
                                 title = stringResource(R.string.iptv_lite_title),
                                 subtitle = stringResource(R.string.iptv_lite_row_subtitle),
                                 value = if (xtreamUiState.isConfigured && !xtreamUiState.connectedHost.isNullOrBlank()) {
@@ -247,6 +261,16 @@ fun AboutSettingsContent(
             onConfirmRestore = { localBackupViewModel.confirmPendingRestore() },
             onRejectRestore = { localBackupViewModel.rejectPendingRestore() },
             onDismiss = { localBackupViewModel.closeDialog() }
+        )
+    }
+
+    if (companionHubUiState.isDialogOpen) {
+        CompanionHubDialog(
+            uiState = companionHubUiState,
+            onToggleEnabled = { companionHubViewModel.toggleHubEnabled() },
+            onRegeneratePin = { companionHubViewModel.regeneratePin() },
+            onRevokeAll = { companionHubViewModel.revokeAllDevices() },
+            onDismiss = { companionHubViewModel.closeDialog() }
         )
     }
 

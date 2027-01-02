@@ -3818,4 +3818,22 @@
     <string name="player_iptv_channel_list">Channels</string>
     <string name="player_iptv_recall_chip">↩ %1$s</string>
     <string name="player_iptv_drawer_empty">No channels in this group.</string>
+    <string name="companion_hub_title">Nuvio Companion Hub</string>
+    <string name="companion_hub_row_subtitle">1-URL phone portal for Search, Addons, Poster/Badge &amp; Backup (pair once)</string>
+    <string name="companion_hub_dialog_subtitle">Scan once or enter the 4-digit PIN on your phone, then Bookmark or Add to Home Screen.</string>
+    <string name="companion_hub_qr_cd">Nuvio Companion Hub Pairing QR</string>
+    <string name="companion_hub_pin_label">PAIRING PIN</string>
+    <string name="companion_hub_status_active">Active on port %1$d (foreground only)</string>
+    <string name="companion_hub_status_off">Off</string>
+    <string name="companion_hub_paired_count">Paired phones: %1$d</string>
+    <string name="companion_hub_tip">Runs only while Nuvio is open on TV. IPTV credentials, Gemini &amp; TMDB keys are excluded.</string>
+    <string name="companion_hub_btn_enable">Enable Hub</string>
+    <string name="companion_hub_btn_disable">Disable Hub</string>
+    <string name="companion_hub_btn_new_pin">New PIN</string>
+    <string name="companion_hub_btn_revoke_all">Revoke All Phones</string>
+    <string name="companion_hub_no_lan">Wi-Fi / LAN is not connected.</string>
+    <string name="companion_hub_toast_addons_updated">Addons updated from Companion Hub</string>
+    <string name="companion_hub_toast_visuals_updated">Poster/Badge updated from Companion Hub</string>
+    <string name="companion_hub_toast_backup_restored">Backup restored from Companion Hub</string>
+    <string name="companion_hub_toast_revoked">All paired phones revoked</string>
 </resources>

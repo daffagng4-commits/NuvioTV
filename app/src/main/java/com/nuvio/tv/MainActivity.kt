@@ -324,6 +324,9 @@ open class MainActivity : ComponentActivity() {
     lateinit var xtreamAccountStore: com.nuvio.tv.core.iptv.XtreamAccountStore
 
     @Inject
+    lateinit var companionHubManager: com.nuvio.tv.core.server.CompanionHubManager
+
+    @Inject
     lateinit var authManager: AuthManager
 
     @Inject
@@ -1584,10 +1587,12 @@ open class MainActivity : ComponentActivity() {
         // tracked; onActivityResult keeps it for a completion or dismisses it otherwise.
         externalPlaybackTracker.raiseAutoNextOverlayOnReturn()
         super.onStart()
+        companionHubManager.onActivityStart()
         startupSyncService.startPeriodicSurfacePulls()
     }
 
     override fun onStop() {
+        companionHubManager.onActivityStop()
         com.nuvio.tv.core.server.PhoneSearchSessionRegistry.stopActive()
         externalPlaybackTracker.onExternalPlayerCoveredApp()
         super.onStop()

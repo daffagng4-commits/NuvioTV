@@ -575,10 +575,31 @@ fun SearchScreen(
             }
         }
     }
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val hubSearchListener = object : com.nuvio.tv.core.server.CompanionHubSearchBridge.Listener {
+            override fun currentQuery(): String = viewModel.uiState.value.query
+            override fun onLiveQuery(query: String) {
+                mainHandler.post {
+                    keyboardController?.hide()
+                    backToFieldLatched = false
+                    viewModel.onEvent(SearchEvent.QueryChanged(query))
+                }
+            }
+            override fun onSubmit(query: String) {
+                mainHandler.post {
+                    keyboardController?.hide()
+                    backToFieldLatched = false
+                    viewModel.onEvent(SearchEvent.QueryChanged(query))
+                    submitCurrentQuery(query)
+                }
+            }
+        }
+        com.nuvio.tv.core.server.CompanionHubSearchBridge.register(hubSearchListener)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isScreenActive = true
+                com.nuvio.tv.core.server.CompanionHubSearchBridge.register(hubSearchListener)
                 if (latestPendingDiscoverRestore) {
                     restoreDiscoverFocus = true
                     pendingDiscoverRestoreOnResume = false
@@ -595,6 +616,7 @@ fun SearchScreen(
                 }
             } else if (event == Lifecycle.Event.ON_PAUSE) {
                 isScreenActive = false
+                com.nuvio.tv.core.server.CompanionHubSearchBridge.unregister(hubSearchListener)
                 // Only hide dialog UI; keep phone LAN session alive across Detail -> Back.
                 viewModel.dismissPhoneSearchQrDialog()
                 keyboardController?.hide()
@@ -602,6 +624,7 @@ fun SearchScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            com.nuvio.tv.core.server.CompanionHubSearchBridge.unregister(hubSearchListener)
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
