@@ -111,10 +111,23 @@ private suspend fun PlayerRuntimeController.resolveCurrentStreamMimeType(
     url: String,
     headers: Map<String, String>
 ) {
+    val safeUrl = com.nuvio.tv.core.iptv.XtreamUrlBuilder.redactForLog(url)
+    val liveStartup = IptvLiveStartupPolicy.resolve(
+        isIptvLiveSession = isIptvLivePlayback(),
+        contentType = contentType,
+    )
+    if (liveStartup.bypassMimeProbe) {
+        currentStreamMimeType = IptvLiveStartupPolicy.resolveZeroProbeMimeType(url, currentStreamMimeType)
+        Log.d(
+            PlayerRuntimeController.TAG,
+            "Zero-probe live mimeType=${currentStreamMimeType ?: "unknown"} for url=$safeUrl"
+        )
+        return
+    }
     currentStreamMimeType?.let { resolvedMimeType ->
         Log.d(
             PlayerRuntimeController.TAG,
-            "Resolved stream mimeType=$resolvedMimeType for url=$url"
+            "Resolved stream mimeType=$resolvedMimeType for url=$safeUrl"
         )
         return
     }
@@ -126,7 +139,7 @@ private suspend fun PlayerRuntimeController.resolveCurrentStreamMimeType(
     )
     Log.d(
         PlayerRuntimeController.TAG,
-        "Resolved stream mimeType=${currentStreamMimeType ?: "unknown"} for url=$url"
+        "Resolved stream mimeType=${currentStreamMimeType ?: "unknown"} for url=$safeUrl"
     )
 }
 
@@ -324,31 +337,44 @@ internal fun PlayerRuntimeController.initializePlayer(
                 message = context.getString(R.string.player_loading_detecting_format)
             )
 
+            val liveStartup = IptvLiveStartupPolicy.resolve(
+                isIptvLiveSession = isIptvLivePlayback(),
+                contentType = contentType,
+            )
+
             resolveCurrentStreamMimeType(
                 url = url,
                 headers = headers
             )
-            resolveClipPlaylist(url = url, headers = headers, engine = effectiveInternalPlayerEngine)
+            if (!liveStartup.bypassClipPlaylistProbe) {
+                resolveClipPlaylist(url = url, headers = headers, engine = effectiveInternalPlayerEngine)
+            }
 
-            val afrJob = async {
-                runAfrPreflightIfEnabled(
-                    url = url,
-                    headers = headers,
-                    frameRateMatchingMode = playerSettings.frameRateMatchingMode,
-                    resolutionMatchingEnabled = playerSettings.resolutionMatchingEnabled,
-                    mimeType = currentStreamMimeType,
-                    preflightToken = afrPreflightToken
-                )
+            val afrJob = if (liveStartup.bypassAfrPreflight) {
+                null
+            } else {
+                async {
+                    runAfrPreflightIfEnabled(
+                        url = url,
+                        headers = headers,
+                        frameRateMatchingMode = playerSettings.frameRateMatchingMode,
+                        resolutionMatchingEnabled = playerSettings.resolutionMatchingEnabled,
+                        mimeType = currentStreamMimeType,
+                        preflightToken = afrPreflightToken
+                    )
+                }
             }
             if (effectiveInternalPlayerEngine == InternalPlayerEngine.MVP_PLAYER) {
                 mpvInitializationInProgress = true
                 try {
-                    val awaitedAfr = withTimeoutOrNull(AFR_PREFLIGHT_TOTAL_TIMEOUT_MS) {
-                        afrJob.await()
-                    }
-                    if (awaitedAfr == null) {
-                        Log.w(PlayerRuntimeController.TAG, "AFR preflight await timed out in MPV branch; cancelling afrJob")
-                        afrJob.cancel()
+                    if (afrJob != null) {
+                        val awaitedAfr = withTimeoutOrNull(AFR_PREFLIGHT_TOTAL_TIMEOUT_MS) {
+                            afrJob.await()
+                        }
+                        if (awaitedAfr == null) {
+                            Log.w(PlayerRuntimeController.TAG, "AFR preflight await timed out in MPV branch; cancelling afrJob")
+                            afrJob.cancel()
+                        }
                     }
                     // A switch or release during the preflight replaced this start-up.
                     if (!afrPreflightGate.isCurrent(afrPreflightToken)) return@launch
@@ -362,7 +388,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                     )
                     if (!afrPreflightGate.isCurrent(afrPreflightToken)) return@launch
                     initializeMpvPlayer(url = url, headers = headers, allowEngineFailover = allowEngineFailover)
-                    fetchAddonSubtitles()
+                    if (!liveStartup.isFastStartLive) {
+                        fetchAddonSubtitles()
+                    }
                 } finally {
                     mpvInitializationInProgress = false
                 }
@@ -549,7 +577,9 @@ internal fun PlayerRuntimeController.initializePlayer(
             )
             val isHlsStream = isHls || resolvedStreamMime == MimeTypes.APPLICATION_M3U8
             val isDashStream = resolvedStreamMime == MimeTypes.APPLICATION_MPD
-            val parallelActive = playerSettings.parallelNetworkEnabled && playerSettings.useParallelConnections
+            val parallelActive = !liveStartup.forceSingleConnectionNoVodCache &&
+                playerSettings.parallelNetworkEnabled &&
+                playerSettings.useParallelConnections
             val useChunkSessionSource = parallelActive && !isHlsStream && !isDashStream
 
             val parallelOverheadMb = if (useChunkSessionSource) {
@@ -562,7 +592,23 @@ internal fun PlayerRuntimeController.initializePlayer(
             }
             currentParallelChunkOverheadMb = parallelOverheadMb
 
-            val loadControl = if (playerSettings.nuvioPerformanceModeEnabled) {
+            val loadControl = if (liveStartup.useLowLatencyLoadControl) {
+                effectiveBackBufferDurationMs = IptvLiveStartupPolicy.LIVE_BACK_BUFFER_MS
+                currentBitrateAwareLoadControl = null
+                Log.i(
+                    PlayerRuntimeController.TAG,
+                    "BUFFER_GATE: engine=exo-iptv-live-faststart host=${url.safeHost()}"
+                )
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                        IptvLiveStartupPolicy.LIVE_MIN_BUFFER_MS,
+                        IptvLiveStartupPolicy.LIVE_MAX_BUFFER_MS,
+                        IptvLiveStartupPolicy.LIVE_BUFFER_FOR_PLAYBACK_MS,
+                        IptvLiveStartupPolicy.LIVE_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                    )
+                    .setBackBuffer(IptvLiveStartupPolicy.LIVE_BACK_BUFFER_MS, false)
+                    .build()
+            } else if (playerSettings.nuvioPerformanceModeEnabled) {
                 effectiveBackBufferDurationMs = NuvioExoPlayerPerformanceHelper.backBufferMs
                 currentBitrateAwareLoadControl = null
                 Log.i(
@@ -641,13 +687,13 @@ internal fun PlayerRuntimeController.initializePlayer(
             // first frame, since the stream content is not known here.
             mediaSourceFactory.bufferEngineEnabled = playerSettings.bufferEngineEnabled
             mediaSourceFactory.bufferBudgetManaged = playerSettings.bufferBudgetManaged
-            mediaSourceFactory.vodCacheEnabled = playerSettings.vodCacheEnabled
+            mediaSourceFactory.vodCacheEnabled = !liveStartup.forceSingleConnectionNoVodCache && playerSettings.vodCacheEnabled
             mediaSourceFactory.vodCacheSizeMode = playerSettings.vodCacheSizeMode
             mediaSourceFactory.vodCacheSizeMb = playerSettings.vodCacheSizeMb
             mediaSourceFactory.nativeEngineEnabled = playerSettings.nuvioPerformanceModeEnabled
 
             mediaSourceFactory.nuvioPerformanceModeEnabled = playerSettings.nuvioPerformanceModeEnabled
-            if (playerSettings.parallelNetworkEnabled && !isTorrentStream) {
+            if (!liveStartup.forceSingleConnectionNoVodCache && playerSettings.parallelNetworkEnabled && !isTorrentStream) {
                 mediaSourceFactory.useParallelConnections = playerSettings.useParallelConnections
                 mediaSourceFactory.parallelConnectionCount = playerSettings.parallelConnectionCount
                 mediaSourceFactory.parallelChunkSizeKb = playerSettings.parallelChunkSizeKb
@@ -683,12 +729,14 @@ internal fun PlayerRuntimeController.initializePlayer(
             isVc1TrackSelectionBypassActiveForCurrentPlayback = vc1TrackSelectionBypassActive
 
             val startupSubtitlePreparation = prepareStreamStartSubtitles(playerSettings)
-            val awaitedAfr = withTimeoutOrNull(AFR_PREFLIGHT_TOTAL_TIMEOUT_MS) {
-                afrJob.await()
-            }
-            if (awaitedAfr == null) {
-                Log.w(PlayerRuntimeController.TAG, "AFR preflight await timed out in ExoPlayer branch; cancelling afrJob")
-                afrJob.cancel()
+            if (afrJob != null) {
+                val awaitedAfr = withTimeoutOrNull(AFR_PREFLIGHT_TOTAL_TIMEOUT_MS) {
+                    afrJob.await()
+                }
+                if (awaitedAfr == null) {
+                    Log.w(PlayerRuntimeController.TAG, "AFR preflight await timed out in ExoPlayer branch; cancelling afrJob")
+                    afrJob.cancel()
+                }
             }
 
             if (!afrPreflightGate.isCurrent(afrPreflightToken)) return@launch
@@ -696,6 +744,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             // ── Libass Setup (From 0.5.7-beta/Left) ──
             requestedUseLibassByUser = playerSettings.useLibass
             val useLibass = when {
+                liveStartup.bypassLibass -> false
                 !requestedUseLibassByUser -> false
                 libassPipelineOverrideForCurrentStream != null -> libassPipelineOverrideForCurrentStream == true
                 else -> true

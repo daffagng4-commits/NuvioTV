@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.core.iptv.XtreamLiveChannel
+import com.nuvio.tv.core.iptv.XtreamStreamFormat
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,43 +17,47 @@ class IptvLiveReconnectPolicyTest {
     }
 
     @Test
-    fun retriesThreeTimesWithExpectedBackoffAndTsFallbackOnFinalAttempt() {
+    fun retriesThreeTimesWithBidirectionalFormatFallbackOnFinalAttempt() {
         val hlsUrl = "http://iptv.example.com:8080/live/user/pass/101.m3u8"
+        val tsUrl = "http://iptv.example.com:8080/live/user/pass/101.ts"
 
         val d1 = IptvLiveReconnectPolicy.evaluate(true, 0, hlsUrl, isUserPaused = false, isInBackground = false)
         assertTrue(d1.shouldRetry)
         assertEquals(1, d1.attemptNumber)
         assertEquals(1_500L, d1.delayMs)
-        assertFalse(d1.switchToMpegTsFallback)
+        assertFalse(d1.switchFormatFallback)
+        assertNull(d1.fallbackTargetFormat)
         assertEquals(hlsUrl, IptvLiveReconnectPolicy.buildNextUrl(hlsUrl, d1))
 
         val d2 = IptvLiveReconnectPolicy.evaluate(true, 1, hlsUrl, isUserPaused = false, isInBackground = false)
         assertTrue(d2.shouldRetry)
         assertEquals(2, d2.attemptNumber)
         assertEquals(3_000L, d2.delayMs)
-        assertFalse(d2.switchToMpegTsFallback)
+        assertFalse(d2.switchFormatFallback)
 
-        val d3 = IptvLiveReconnectPolicy.evaluate(true, 2, hlsUrl, isUserPaused = false, isInBackground = false)
-        assertTrue(d3.shouldRetry)
-        assertEquals(3, d3.attemptNumber)
-        assertEquals(5_000L, d3.delayMs)
-        assertTrue(d3.switchToMpegTsFallback)
-        assertEquals(
-            "http://iptv.example.com:8080/live/user/pass/101.ts",
-            IptvLiveReconnectPolicy.buildNextUrl(hlsUrl, d3),
-        )
+        // .m3u8 -> .ts on final retry
+        val d3Hls = IptvLiveReconnectPolicy.evaluate(true, 2, hlsUrl, isUserPaused = false, isInBackground = false)
+        assertTrue(d3Hls.shouldRetry)
+        assertEquals(3, d3Hls.attemptNumber)
+        assertEquals(5_000L, d3Hls.delayMs)
+        assertEquals(XtreamStreamFormat.MPEG_TS, d3Hls.fallbackTargetFormat)
+        assertEquals(tsUrl, IptvLiveReconnectPolicy.buildNextUrl(hlsUrl, d3Hls))
+
+        // .ts -> .m3u8 on final retry
+        val d3Ts = IptvLiveReconnectPolicy.evaluate(true, 2, tsUrl, isUserPaused = false, isInBackground = false)
+        assertTrue(d3Ts.shouldRetry)
+        assertEquals(3, d3Ts.attemptNumber)
+        assertEquals(5_000L, d3Ts.delayMs)
+        assertEquals(XtreamStreamFormat.HLS_M3U8, d3Ts.fallbackTargetFormat)
+        assertEquals(hlsUrl, IptvLiveReconnectPolicy.buildNextUrl(tsUrl, d3Ts))
 
         val d4 = IptvLiveReconnectPolicy.evaluate(true, 3, hlsUrl, isUserPaused = false, isInBackground = false)
         assertFalse(d4.shouldRetry)
     }
 
     @Test
-    fun doesNotSwapToTsWhenAlreadyTsOrDisabledWhenPausedOrBackground() {
+    fun disabledWhenNotLivePausedOrBackground() {
         val tsUrl = "http://iptv.example.com:8080/live/user/pass/101.ts"
-        val finalAttempt = IptvLiveReconnectPolicy.evaluate(true, 2, tsUrl, isUserPaused = false, isInBackground = false)
-        assertTrue(finalAttempt.shouldRetry)
-        assertFalse(finalAttempt.switchToMpegTsFallback)
-
         assertFalse(IptvLiveReconnectPolicy.evaluate(false, 0, tsUrl, isUserPaused = false, isInBackground = false).shouldRetry)
         assertFalse(IptvLiveReconnectPolicy.evaluate(true, 0, tsUrl, isUserPaused = true, isInBackground = false).shouldRetry)
         assertFalse(IptvLiveReconnectPolicy.evaluate(true, 0, tsUrl, isUserPaused = false, isInBackground = true).shouldRetry)

@@ -11,8 +11,8 @@ enum class XtreamStreamFormat(
         fun fromNameOrExtension(raw: String?): XtreamStreamFormat {
             val normalized = raw?.trim()?.lowercase().orEmpty()
             return when (normalized) {
-                "ts", "mpeg_ts", "mpegts", ".ts" -> MPEG_TS
-                else -> HLS_M3U8
+                "m3u8", "hls_m3u8", "hls", ".m3u8" -> HLS_M3U8
+                else -> MPEG_TS
             }
         }
     }
@@ -22,7 +22,7 @@ data class XtreamCredentials(
     val serverUrl: String,
     val username: String,
     val password: String,
-    val preferredFormat: XtreamStreamFormat = XtreamStreamFormat.HLS_M3U8,
+    val preferredFormat: XtreamStreamFormat = XtreamStreamFormat.MPEG_TS,
 ) {
     override fun toString(): String {
         val safeHost = XtreamUrlBuilder.extractHost(serverUrl)

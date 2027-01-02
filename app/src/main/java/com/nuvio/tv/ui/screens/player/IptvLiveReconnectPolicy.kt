@@ -8,8 +8,11 @@ data class LiveReconnectDecision(
     val attemptNumber: Int = 0,
     val maxAttempts: Int = IptvLiveReconnectPolicy.MAX_RETRIES,
     val delayMs: Long = 0L,
-    val switchToMpegTsFallback: Boolean = false,
-)
+    val fallbackTargetFormat: XtreamStreamFormat? = null,
+) {
+    val switchFormatFallback: Boolean
+        get() = fallbackTargetFormat != null
+}
 
 object IptvLiveReconnectPolicy {
     const val MAX_RETRIES = 3
@@ -30,14 +33,23 @@ object IptvLiveReconnectPolicy {
         }
         val attemptNumber = attemptsSoFar + 1
         val delayMs = BACKOFF_DELAYS_MS.getOrElse(attemptsSoFar) { BACKOFF_DELAYS_MS.last() }
-        val canSwapToTs = attemptNumber == MAX_RETRIES &&
-            XtreamUrlBuilder.swapLiveStreamFormat(currentStreamUrl, XtreamStreamFormat.MPEG_TS) != null
+        val fallbackTarget = if (attemptNumber == MAX_RETRIES) {
+            when {
+                XtreamUrlBuilder.swapLiveStreamFormat(currentStreamUrl, XtreamStreamFormat.HLS_M3U8) != null ->
+                    XtreamStreamFormat.HLS_M3U8
+                XtreamUrlBuilder.swapLiveStreamFormat(currentStreamUrl, XtreamStreamFormat.MPEG_TS) != null ->
+                    XtreamStreamFormat.MPEG_TS
+                else -> null
+            }
+        } else {
+            null
+        }
         return LiveReconnectDecision(
             shouldRetry = true,
             attemptNumber = attemptNumber,
             maxAttempts = MAX_RETRIES,
             delayMs = delayMs,
-            switchToMpegTsFallback = canSwapToTs,
+            fallbackTargetFormat = fallbackTarget,
         )
     }
 
@@ -45,8 +57,8 @@ object IptvLiveReconnectPolicy {
         currentStreamUrl: String,
         decision: LiveReconnectDecision,
     ): String {
-        if (!decision.switchToMpegTsFallback) return currentStreamUrl
-        return XtreamUrlBuilder.swapLiveStreamFormat(currentStreamUrl, XtreamStreamFormat.MPEG_TS)
+        val target = decision.fallbackTargetFormat ?: return currentStreamUrl
+        return XtreamUrlBuilder.swapLiveStreamFormat(currentStreamUrl, target)
             ?: currentStreamUrl
     }
 }

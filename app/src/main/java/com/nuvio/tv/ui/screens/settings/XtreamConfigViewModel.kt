@@ -24,7 +24,7 @@ data class XtreamConfigUiState(
     val isDialogOpen: Boolean = false,
     val isConfigured: Boolean = false,
     val connectedHost: String? = null,
-    val preferredFormat: XtreamStreamFormat = XtreamStreamFormat.HLS_M3U8,
+    val preferredFormat: XtreamStreamFormat = XtreamStreamFormat.MPEG_TS,
     val accountInfo: XtreamAccountInfo? = null,
     val serverUrl: String? = null,
     val qrBitmap: Bitmap? = null,
@@ -59,7 +59,7 @@ class XtreamConfigViewModel @Inject constructor(
                 XtreamConfigServer.XtreamStatusSnapshot(
                     configured = creds != null,
                     host = creds?.let { XtreamUrlBuilder.extractHost(it.serverUrl) },
-                    preferredFormat = creds?.preferredFormat ?: XtreamStreamFormat.HLS_M3U8,
+                    preferredFormat = creds?.preferredFormat ?: XtreamStreamFormat.MPEG_TS,
                     accountInfo = accountStore.accountInfoFlow.value,
                 )
             },
@@ -137,7 +137,7 @@ class XtreamConfigViewModel @Inject constructor(
             isDialogOpen = isDialogOpen,
             isConfigured = creds != null,
             connectedHost = creds?.let { XtreamUrlBuilder.extractHost(it.serverUrl) },
-            preferredFormat = creds?.preferredFormat ?: XtreamStreamFormat.HLS_M3U8,
+            preferredFormat = creds?.preferredFormat ?: XtreamStreamFormat.MPEG_TS,
             accountInfo = accountStore.accountInfoFlow.value,
         )
     }

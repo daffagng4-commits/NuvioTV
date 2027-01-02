@@ -101,7 +101,7 @@ class XtreamAccountStore @Inject constructor(
             val username = prefs.getString(KEY_USERNAME, null)?.takeIf { it.isNotBlank() } ?: return null
             val password = prefs.getString(KEY_PASSWORD, null)?.takeIf { it.isNotBlank() } ?: return null
             val format = XtreamStreamFormat.fromNameOrExtension(
-                prefs.getString(KEY_PREFERRED_FORMAT, XtreamStreamFormat.HLS_M3U8.extension),
+                prefs.getString(KEY_PREFERRED_FORMAT, XtreamStreamFormat.MPEG_TS.extension),
             )
             return XtreamCredentials(
                 serverUrl = serverUrl,

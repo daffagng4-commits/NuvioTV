@@ -32,7 +32,7 @@ internal fun PlayerRuntimeController.tryIptvLiveAutoReconnect(redactedError: Str
     Log.w(
         PlayerRuntimeController.TAG,
         "IPTV_LIVE_RECONNECT: attempt=${decision.attemptNumber}/${decision.maxAttempts} " +
-            "delayMs=${decision.delayMs} tsFallback=${decision.switchToMpegTsFallback} " +
+            "delayMs=${decision.delayMs} formatFallback=${decision.fallbackTargetFormat?.extension ?: "none"} " +
             "url=${XtreamUrlBuilder.redactForLog(nextUrl)} err=${XtreamUrlBuilder.redactForLog(redactedError)}",
     )
     setLoadingStatus(
@@ -50,12 +50,7 @@ internal fun PlayerRuntimeController.tryIptvLiveAutoReconnect(redactedError: Str
     iptvReconnectJob = scope.launch {
         delay(decision.delayMs)
         currentStreamUrl = nextUrl
-        currentStreamMimeType = PlayerMediaSourceFactory.inferMimeType(
-            url = nextUrl,
-            filename = null,
-            responseHeaders = emptyMap(),
-            declaredType = null,
-        )
+        currentStreamMimeType = IptvLiveStartupPolicy.resolveZeroProbeMimeType(nextUrl)
         releasePlayer(flushPlaybackState = false)
         reinitializeCurrentStream(startPaused = false)
     }
@@ -72,12 +67,7 @@ internal fun PlayerRuntimeController.zapIptvChannel(forward: Boolean) {
 
     resetIptvReconnectState()
     currentStreamUrl = nextUrl
-    currentStreamMimeType = PlayerMediaSourceFactory.inferMimeType(
-        url = nextUrl,
-        filename = null,
-        responseHeaders = emptyMap(),
-        declaredType = null,
-    )
+    currentStreamMimeType = IptvLiveStartupPolicy.resolveZeroProbeMimeType(nextUrl)
     _uiState.update {
         it.copy(
             title = nextChannel.name,

@@ -67,6 +67,9 @@ class XtreamUrlBuilderTest {
         assertTrue(redactedUserInfo.contains("https://<redacted>@iptv.example.com"))
 
         val creds = XtreamCredentials("http://iptv.example.com:8080", "myuser", "mypass99")
+        assertEquals(XtreamStreamFormat.MPEG_TS, creds.preferredFormat)
+        assertEquals(XtreamStreamFormat.MPEG_TS, XtreamStreamFormat.fromNameOrExtension(null))
+        assertEquals(XtreamStreamFormat.HLS_M3U8, XtreamStreamFormat.fromNameOrExtension("m3u8"))
         assertFalse(creds.toString().contains("myuser"))
         assertFalse(creds.toString().contains("mypass99"))
     }

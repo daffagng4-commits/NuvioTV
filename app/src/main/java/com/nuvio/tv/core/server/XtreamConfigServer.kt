@@ -34,7 +34,7 @@ class XtreamConfigServer(
     data class XtreamStatusSnapshot(
         val configured: Boolean,
         val host: String? = null,
-        val preferredFormat: XtreamStreamFormat = XtreamStreamFormat.HLS_M3U8,
+        val preferredFormat: XtreamStreamFormat = XtreamStreamFormat.MPEG_TS,
         val accountInfo: XtreamAccountInfo? = null,
     )
 
@@ -295,8 +295,8 @@ class XtreamConfigServer(
       <input id="password" type="password" placeholder="Password Xtream" autocomplete="off" />
       <label for="format">Format Live Stream</label>
       <select id="format">
-        <option value="m3u8">HLS (.m3u8) — Disarankan</option>
-        <option value="ts">MPEG-TS (.ts)</option>
+        <option value="ts" selected>MPEG-TS (.ts) — Tercepat (Disarankan)</option>
+        <option value="m3u8">HLS (.m3u8)</option>
       </select>
       <button class="save" onclick="saveAccount()">Uji &amp; Simpan Akun</button>
       <button class="clear" onclick="clearAccount()">Putuskan / Hapus Akun</button>
@@ -315,7 +315,7 @@ class XtreamConfigServer(
       if (d.configured) {
         const cons = (d.activeCons != null && d.maxConnections != null) ? ' · Koneksi ' + d.activeCons + '/' + d.maxConnections : '';
         badge.textContent = 'Terhubung: ' + (d.host || '') + ' (' + (d.accountStatus || 'Active') + cons + ')';
-        document.getElementById('format').value = d.preferredFormat || 'm3u8';
+        document.getElementById('format').value = d.preferredFormat || 'ts';
       } else {
         badge.textContent = 'Belum terhubung';
       }
