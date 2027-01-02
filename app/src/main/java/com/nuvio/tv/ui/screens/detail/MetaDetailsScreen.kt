@@ -2253,15 +2253,6 @@ private fun MetaDetailsContent(
                     )
                 )
             }
-            if (hasMoreLikeThisSection) {
-                add(
-                    PeopleTabItem(
-                        tab = PeopleSectionTab.MORE_LIKE_THIS,
-                        label = strTabMoreLikeThis,
-                        focusRequester = moreLikeTabFocusRequester
-                    )
-                )
-            }
             if (hasTrailerSection) {
                 add(
                     PeopleTabItem(
@@ -2291,7 +2282,10 @@ private fun MetaDetailsContent(
         isSeries,
         seasons,
         hasVisiblePeopleSection,
-        hasVisiblePeopleTabs
+        hasVisiblePeopleTabs,
+        hasMoreLikeThisSection,
+        shouldSplitCollection,
+        collection
     ) {
         var index = 1
         if (isSeries && seasons.isNotEmpty()) {
@@ -2299,6 +2293,12 @@ private fun MetaDetailsContent(
         }
         if (hasVisiblePeopleSection) {
             if (hasVisiblePeopleTabs) index += 1
+            index += 1
+        }
+        if (hasMoreLikeThisSection) {
+            index += 1
+        }
+        if (shouldSplitCollection && collection.isNotEmpty()) {
             index += 1
         }
         index
@@ -2385,11 +2385,13 @@ private fun MetaDetailsContent(
         }
     val episodesDownFocusRequester = when {
         hasVisiblePeopleTabs -> activePeopleTabFocusRequester
-        activePeopleTab == PeopleSectionTab.RATINGS -> ratingsContentFocusRequester
+        hasVisiblePeopleSection && activePeopleTab == PeopleSectionTab.RATINGS -> ratingsContentFocusRequester
+        !hasVisiblePeopleSection && hasMoreLikeThisSection -> moreLikeSectionFocusRequester
         else -> null
     }
     val commentsUpFocusRequester = when {
         shouldSplitCollection && collection.isNotEmpty() -> collectionSectionFocusRequester
+        hasMoreLikeThisSection -> moreLikeSectionFocusRequester
         hasVisiblePeopleSection -> when (activePeopleTab) {
             PeopleSectionTab.CAST -> castSectionFocusRequester
             PeopleSectionTab.MORE_LIKE_THIS -> moreLikeSectionFocusRequester
@@ -2416,7 +2418,6 @@ private fun MetaDetailsContent(
 
     LaunchedEffect(pendingRestoreType, shouldSplitCollection) {
         when (pendingRestoreType) {
-            RestoreTarget.MORE_LIKE_THIS -> activePeopleTab = PeopleSectionTab.MORE_LIKE_THIS
             RestoreTarget.COLLECTION -> {
                 if (!shouldSplitCollection) {
                     activePeopleTab = PeopleSectionTab.COLLECTION
@@ -2763,6 +2764,7 @@ private fun MetaDetailsContent(
                                     PeopleSectionTab.COLLECTION -> collectionSectionFocusRequester
                                     PeopleSectionTab.RATINGS -> ratingsContentFocusRequester
                                 }
+                                name == "more_like_this_section" -> moreLikeSectionFocusRequester
                                 name == "collection_section" -> collectionSectionFocusRequester
                                 name == "trakt_comments" -> when {
                                     comments.isNotEmpty() -> commentsRowEntryFocusRequester
@@ -3092,7 +3094,7 @@ private fun MetaDetailsContent(
                             ratingsDownFocusRequester = ratingsContentFocusRequester,
                             onTabFocused = { tab ->
                                 val lockedTab = when (pendingRestoreType) {
-                                    RestoreTarget.MORE_LIKE_THIS -> PeopleSectionTab.MORE_LIKE_THIS
+                                    RestoreTarget.MORE_LIKE_THIS -> null
                                     RestoreTarget.COLLECTION -> {
                                         if (shouldSplitCollection) null else PeopleSectionTab.COLLECTION
                                     }
@@ -3115,7 +3117,13 @@ private fun MetaDetailsContent(
                     } else {
                         visiblePeopleTabsList.first()
                     }
-                    val hasItemsBelow = meta.networks.isNotEmpty() || meta.productionCompanies.isNotEmpty() || (shouldSplitCollection && collection.isNotEmpty())
+                    val hasItemsBelow = meta.networks.isNotEmpty() || meta.productionCompanies.isNotEmpty() || hasMoreLikeThisSection || (shouldSplitCollection && collection.isNotEmpty())
+                    val peopleDownTarget = when {
+                        hasMoreLikeThisSection -> moreLikeSectionFocusRequester
+                        shouldSplitCollection && collection.isNotEmpty() -> collectionSectionFocusRequester
+                        shouldShowCommentsSection && canToggleEpisodeComments -> commentsSelectedModeFocusRequester
+                        else -> null
+                    }
                     var castSectionHeightPx by remember { mutableIntStateOf(0) }
                     val castSectionHeight = with(LocalDensity.current) { castSectionHeightPx.toDp() }
 
@@ -3132,7 +3140,7 @@ private fun MetaDetailsContent(
                                     title = if (hasVisiblePeopleTabs) "" else strTabCast,
                                     leadingCast = directorWriterMembers,
                                     upFocusRequester = if (hasVisiblePeopleTabs) castTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
-                                    downFocusRequester = if (shouldShowCommentsSection && canToggleEpisodeComments) commentsSelectedModeFocusRequester else null,
+                                    downFocusRequester = peopleDownTarget,
                                     sectionFocusRequester = castSectionFocusRequester,
                                     restorePersonId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.CAST_MEMBER) pendingRestoreCastPersonId else null,
                                     restoreFocusToken = if (pendingRestoreType == RestoreTarget.CAST_MEMBER) restoreFocusToken else 0,
@@ -3159,37 +3167,7 @@ private fun MetaDetailsContent(
                                 )
                             }
 
-                            PeopleSectionTab.MORE_LIKE_THIS -> {
-                                MoreLikeThisSection(
-                                    items = moreLikeThis,
-                                    listState = moreLikeThisListState,
-                                    sourceLabel = moreLikeThisSourceLabel,
-                                    posterCardCornerRadius = posterCardCornerRadiusDp.dp,
-                                    upFocusRequester = if (hasVisiblePeopleTabs) moreLikeTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
-                                    downFocusRequester = if (shouldShowCommentsSection && canToggleEpisodeComments) commentsSelectedModeFocusRequester else null,
-                                    sectionFocusRequester = moreLikeSectionFocusRequester,
-                                    restoreItemId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.MORE_LIKE_THIS) pendingRestoreMoreLikeItemId else null,
-                                    restoreFocusToken = if (pendingRestoreType == RestoreTarget.MORE_LIKE_THIS) restoreFocusToken else 0,
-                                    blockDefaultRestore = pendingRestoreType != null && pendingRestoreType != RestoreTarget.MORE_LIKE_THIS,
-                                    lastFocusedItemId = { lastFocusedMoreLikeItemId },
-                                    onLastFocusedItemIdChange = { lastFocusedMoreLikeItemId = it },
-                                    onRestoreFocusHandled = {
-                                        clearPendingRestore()
-                                    },
-                                    isItemWatched = { item -> relatedWatchedStatus["${item.id}|${item.apiType}"] == true },
-                                    onItemFocused = {
-                                        restorePinnedDetailPageIfNudge()
-                                    },
-                                    onItemClick = { item ->
-                                        markMoreLikeThisRestore(item.id)
-                                        onNavigateToDetail(item.id, item.apiType, null)
-                                    },
-                                    windowResetKey = meta.id,
-                                    onItemLongPress = { item ->
-                                        onPosterLongPress(item)
-                                    }
-                                )
-                            }
+                            PeopleSectionTab.MORE_LIKE_THIS -> Unit
 
                             PeopleSectionTab.TRAILER -> {
                                 TrailerSection(
@@ -3198,11 +3176,7 @@ private fun MetaDetailsContent(
                                     listState = trailerListState,
                                     posterCardCornerRadius = posterCardCornerRadiusDp.dp,
                                     upFocusRequester = if (hasVisiblePeopleTabs) trailerTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
-                                    downFocusRequester = when {
-                                        shouldSplitCollection && collection.isNotEmpty() -> collectionSectionFocusRequester
-                                        shouldShowCommentsSection && canToggleEpisodeComments -> commentsSelectedModeFocusRequester
-                                        else -> null
-                                    },
+                                    downFocusRequester = peopleDownTarget,
                                     sectionFocusRequester = trailerSectionFocusRequester,
                                     restoreTrailerId = if (restoreSharedTrailerFocusToken > 0) selectedSharedTrailer?.playbackKey else null,
                                     restoreFocusToken = restoreSharedTrailerFocusToken,
@@ -3222,7 +3196,7 @@ private fun MetaDetailsContent(
                                     listState = collectionListState,
                                     posterCardCornerRadius = posterCardCornerRadiusDp.dp,
                                     upFocusRequester = if (hasVisiblePeopleTabs) collectionTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
-                                    downFocusRequester = if (shouldShowCommentsSection && canToggleEpisodeComments) commentsSelectedModeFocusRequester else null,
+                                    downFocusRequester = peopleDownTarget,
                                     sectionFocusRequester = collectionSectionFocusRequester,
                                     restoreItemId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COLLECTION) pendingRestoreCollectionItemId else null,
                                     restoreFocusToken = if (pendingRestoreType == RestoreTarget.COLLECTION) restoreFocusToken else 0,
@@ -3259,7 +3233,7 @@ private fun MetaDetailsContent(
                                     } else {
                                         seasonDownFocusRequester ?: heroPlayFocusRequester
                                     },
-                                    downFocusRequester = if (shouldShowCommentsSection && canToggleEpisodeComments) commentsSelectedModeFocusRequester else null,
+                                    downFocusRequester = peopleDownTarget,
                                     firstItemFocusRequester = ratingsContentFocusRequester,
                                     ratingsGridFocusRequester = ratingsGridFocusRequester,
                                     modifier = Modifier.heightIn(min = if (!hasItemsBelow) castSectionHeight else NuvioTheme.spacing.none)
@@ -3267,6 +3241,55 @@ private fun MetaDetailsContent(
                             }
                         }
                     }
+                }
+            }
+
+            if (hasMoreLikeThisSection) {
+                item(key = "more_like_this_section", contentType = "horizontal_row") {
+                    MoreLikeThisSection(
+                        items = moreLikeThis,
+                        listState = moreLikeThisListState,
+                        title = strTabMoreLikeThis,
+                        sourceLabel = moreLikeThisSourceLabel,
+                        posterCardCornerRadius = posterCardCornerRadiusDp.dp,
+                        upFocusRequester = if (hasVisiblePeopleSection) {
+                            when (activePeopleTab) {
+                                PeopleSectionTab.CAST -> castSectionFocusRequester
+                                PeopleSectionTab.TRAILER -> trailerSectionFocusRequester
+                                PeopleSectionTab.COLLECTION -> collectionSectionFocusRequester
+                                PeopleSectionTab.RATINGS -> ratingsContentFocusRequester
+                                PeopleSectionTab.MORE_LIKE_THIS -> seasonDownFocusRequester ?: heroPlayFocusRequester
+                            }
+                        } else {
+                            seasonDownFocusRequester ?: heroPlayFocusRequester
+                        },
+                        downFocusRequester = when {
+                            shouldSplitCollection && collection.isNotEmpty() -> collectionSectionFocusRequester
+                            shouldShowCommentsSection && canToggleEpisodeComments -> commentsSelectedModeFocusRequester
+                            else -> null
+                        },
+                        sectionFocusRequester = moreLikeSectionFocusRequester,
+                        restoreItemId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.MORE_LIKE_THIS) pendingRestoreMoreLikeItemId else null,
+                        restoreFocusToken = if (pendingRestoreType == RestoreTarget.MORE_LIKE_THIS) restoreFocusToken else 0,
+                        blockDefaultRestore = pendingRestoreType != null && pendingRestoreType != RestoreTarget.MORE_LIKE_THIS,
+                        lastFocusedItemId = { lastFocusedMoreLikeItemId },
+                        onLastFocusedItemIdChange = { lastFocusedMoreLikeItemId = it },
+                        onRestoreFocusHandled = {
+                            clearPendingRestore()
+                        },
+                        isItemWatched = { item -> relatedWatchedStatus["${item.id}|${item.apiType}"] == true },
+                        onItemFocused = {
+                            restorePinnedDetailPageIfNudge()
+                        },
+                        onItemClick = { item ->
+                            markMoreLikeThisRestore(item.id)
+                            onNavigateToDetail(item.id, item.apiType, null)
+                        },
+                        windowResetKey = meta.id,
+                        onItemLongPress = { item ->
+                            onPosterLongPress(item)
+                        }
+                    )
                 }
             }
             
@@ -3278,7 +3301,9 @@ private fun MetaDetailsContent(
                         listState = collectionListState,
                         title = collectionName ?: strTabCollection,
                         posterCardCornerRadius = posterCardCornerRadiusDp.dp,
-                        upFocusRequester = if (hasVisiblePeopleSection) {
+                        upFocusRequester = if (hasMoreLikeThisSection) {
+                            moreLikeSectionFocusRequester
+                        } else if (hasVisiblePeopleSection) {
                             when (activePeopleTab) {
                                 PeopleSectionTab.CAST -> castSectionFocusRequester
                                 PeopleSectionTab.MORE_LIKE_THIS -> moreLikeSectionFocusRequester

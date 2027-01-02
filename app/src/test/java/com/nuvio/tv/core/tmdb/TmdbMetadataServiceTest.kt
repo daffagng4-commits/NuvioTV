@@ -23,10 +23,13 @@ import com.nuvio.tv.data.remote.api.TmdbNetworkDetailsResponse
 import com.nuvio.tv.data.remote.api.TmdbPersonCreditCast
 import com.nuvio.tv.data.remote.api.TmdbPersonCreditsResponse
 import com.nuvio.tv.data.remote.api.TmdbPersonResponse
+import com.nuvio.tv.data.remote.api.TmdbRecommendationResult
+import com.nuvio.tv.data.remote.api.TmdbRecommendationsResponse
 import com.nuvio.tv.data.remote.api.TmdbSeasonResponse
 import com.nuvio.tv.data.remote.api.TmdbTvContentRatingsResponse
 import com.nuvio.tv.data.remote.api.TmdbVideosResponse
 import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.PosterShape
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -990,6 +993,126 @@ class TmdbMetadataServiceTest {
         assertEquals("チェンソーマン シリーズ", collection.name)
         assertEquals("チェンソーマン総集篇 前篇", collection.items.single().name)
         coVerify(exactly = 0) { api.getCollectionDetails(10, any(), "en") }
+    }
+
+    @Test
+    fun `fetchMoreLikeThis returns portrait previews with zero extra image or details calls`() = runTest {
+        val api = mockk<TmdbApi>()
+        coEvery { api.getMovieRecommendations(100, any(), "en", any()) } returns Response.success(
+            TmdbRecommendationsResponse(
+                results = listOf(
+                    TmdbRecommendationResult(
+                        id = 201,
+                        title = "Portrait Hit",
+                        posterPath = "/portrait.jpg",
+                        backdropPath = "/backdrop.jpg",
+                        releaseDate = "2024-06-01",
+                        voteAverage = 8.1,
+                        voteCount = 500
+                    ),
+                    TmdbRecommendationResult(
+                        id = 202,
+                        title = "Backdrop Fallback",
+                        posterPath = null,
+                        backdropPath = "/only-bg.jpg",
+                        releaseDate = "2023-02-15",
+                        voteAverage = 7.4,
+                        voteCount = 300
+                    )
+                )
+            )
+        )
+        coEvery { api.getTvRecommendations(300, any(), "en", any()) } returns Response.success(
+            TmdbRecommendationsResponse(
+                results = listOf(
+                    TmdbRecommendationResult(
+                        id = 401,
+                        name = "TV Rec",
+                        posterPath = "/tv-poster.jpg",
+                        firstAirDate = "2021-09-10",
+                        voteAverage = 8.5,
+                        voteCount = 800
+                    )
+                )
+            )
+        )
+
+        val service = TmdbMetadataService(api)
+        val movieItems = service.fetchMoreLikeThis("100", ContentType.MOVIE, language = "en")
+        assertEquals(2, movieItems.size)
+        val first = movieItems.first { it.id == "tmdb:201" }
+        assertEquals(PosterShape.POSTER, first.posterShape)
+        assertEquals("https://image.tmdb.org/t/p/w500/portrait.jpg", first.poster)
+        assertEquals("https://image.tmdb.org/t/p/w500/portrait.jpg", first.rawPosterUrl)
+        assertEquals("2024", first.releaseInfo)
+
+        val second = movieItems.first { it.id == "tmdb:202" }
+        assertEquals(PosterShape.POSTER, second.posterShape)
+        assertEquals("https://image.tmdb.org/t/p/w780/only-bg.jpg", second.poster)
+        assertNull(second.rawPosterUrl)
+        assertEquals("2023", second.releaseInfo)
+
+        val tvItems = service.fetchMoreLikeThis("300", ContentType.SERIES, language = "en")
+        assertEquals(1, tvItems.size)
+        assertEquals(PosterShape.POSTER, tvItems.single().posterShape)
+        assertEquals("2021", tvItems.single().releaseInfo)
+
+        coVerify(exactly = 0) { api.getMovieImages(any(), any(), any()) }
+        coVerify(exactly = 0) { api.getTvImages(any(), any(), any()) }
+        coVerify(exactly = 0) { api.getTvDetails(any(), any(), any()) }
+        coVerify(exactly = 0) { api.getMovieSimilar(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { api.getTvSimilar(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `fetchMoreLikeThis falls back to similar endpoint when recommendations are empty`() = runTest {
+        val api = mockk<TmdbApi>()
+        coEvery { api.getMovieRecommendations(101, any(), "en", any()) } returns Response.success(
+            TmdbRecommendationsResponse(results = emptyList())
+        )
+        coEvery { api.getMovieSimilar(101, any(), "en", any()) } returns Response.success(
+            TmdbRecommendationsResponse(
+                results = listOf(
+                    TmdbRecommendationResult(
+                        id = 501,
+                        title = "Similar Movie",
+                        posterPath = "/sim-movie.jpg",
+                        releaseDate = "2022-01-01",
+                        voteAverage = 7.9,
+                        voteCount = 400
+                    )
+                )
+            )
+        )
+        coEvery { api.getTvRecommendations(301, any(), "en", any()) } returns Response.success(
+            TmdbRecommendationsResponse(results = emptyList())
+        )
+        coEvery { api.getTvSimilar(301, any(), "en", any()) } returns Response.success(
+            TmdbRecommendationsResponse(
+                results = listOf(
+                    TmdbRecommendationResult(
+                        id = 601,
+                        name = "Similar Show",
+                        posterPath = "/sim-tv.jpg",
+                        firstAirDate = "2020-05-20",
+                        voteAverage = 8.0,
+                        voteCount = 600
+                    )
+                )
+            )
+        )
+
+        val service = TmdbMetadataService(api)
+        val movies = service.fetchMoreLikeThis("101", ContentType.MOVIE, language = "en")
+        assertEquals(listOf("tmdb:501"), movies.map { it.id })
+        assertEquals(PosterShape.POSTER, movies.single().posterShape)
+
+        val shows = service.fetchMoreLikeThis("301", ContentType.SERIES, language = "en")
+        assertEquals(listOf("tmdb:601"), shows.map { it.id })
+        assertEquals(PosterShape.POSTER, shows.single().posterShape)
+
+        coVerify(exactly = 1) { api.getMovieSimilar(101, any(), "en", any()) }
+        coVerify(exactly = 1) { api.getTvSimilar(301, any(), "en", any()) }
     }
 
     private data class MovieDiscoverCall(

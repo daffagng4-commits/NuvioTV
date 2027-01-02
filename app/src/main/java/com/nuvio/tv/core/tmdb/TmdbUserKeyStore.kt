@@ -81,6 +81,23 @@ object TmdbUserKeyStore {
         return trimmed
     }
 
+    private val API_KEY_QUERY_REGEX = Regex(
+        pattern = "([?&]api_key=)([^&\\s\"'\\)\\]]+)",
+        option = RegexOption.IGNORE_CASE,
+    )
+
+    fun redactForLog(input: String?): String {
+        if (input.isNullOrEmpty()) return ""
+        var redacted = API_KEY_QUERY_REGEX.replace(input) { match ->
+            "${match.groupValues[1]}<redacted>"
+        }
+        val activeKey = cachedUserKey?.takeIf { it.isNotBlank() }
+        if (activeKey != null) {
+            redacted = redacted.replace(activeKey, "<redacted>")
+        }
+        return redacted
+    }
+
     internal fun setUserKeyForTest(key: String?) {
         val cleaned = key?.trim()?.takeIf { it.isNotEmpty() }
         synchronized(lock) {
