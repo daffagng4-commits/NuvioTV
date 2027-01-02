@@ -3601,5 +3601,7 @@
     <string name="player_iptv_switching_channel">Beralih ke %1$s…</string>
     <string name="player_iptv_prev_channel">Channel sebelumnya</string>
     <string name="player_iptv_next_channel">Channel berikutnya</string>
+    <string name="player_dropped_frames_switch_source">Video patah — Ganti Sumber Secara Otomatis</string>
+    <string name="player_dropped_frames_switch_mpv">Beralih ke MPV</string>
 
 </resources>

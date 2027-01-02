@@ -2859,6 +2859,52 @@ internal fun PlayerRuntimeController.stopMidPlaybackStallWatchdog() {
     }
 }
 
+internal fun PlayerRuntimeController.handleDroppedVideoFramesForSmoothness(droppedFrames: Int) {
+    if (isReleasingPlayer) return
+    val state = _uiState.value
+    if (state.showDroppedFramePrompt || state.error != null) return
+    val isLive = _playbackTimeline.value.isLive || LivePlaybackUiPolicy.isLiveContentType(contentType)
+    val shouldPrompt = droppedFrameWatchdogTracker.recordDroppedFrames(
+        streamUrl = currentStreamUrl,
+        droppedFrames = droppedFrames,
+        isLive = isLive,
+        isPlaying = _exoPlayer?.playWhenReady == true && !userPausedManually,
+        isBuffering = state.isBuffering || _exoPlayer?.playbackState == androidx.media3.common.Player.STATE_BUFFERING,
+        isSeeking = isScrubbingModeActive,
+        isMpvEngine = isUsingMpvEngine(),
+        nowElapsedMs = android.os.SystemClock.elapsedRealtime(),
+    )
+    if (shouldPrompt) {
+        _uiState.update { it.copy(showDroppedFramePrompt = true) }
+    }
+}
+
+internal fun PlayerRuntimeController.switchSourceFromDroppedFrames() {
+    if (isReleasingPlayer) return
+    if (autoFailoverSwitchJob?.isActive == true) return
+    _uiState.update { it.copy(showDroppedFramePrompt = false) }
+    com.nuvio.tv.ui.screens.stream.SessionBadStreamBlacklist.markBadUrl(
+        url = currentStreamUrl,
+        infoHash = currentInfoHash,
+        fileIdx = currentFileIdx,
+        reason = "sustained_dropped_frames",
+    )
+    setLoadingStatus(
+        phase = "dropped_frames_failover",
+        message = context.getString(com.nuvio.tv.R.string.player_loading_resuming_position),
+        showOverlay = true,
+    )
+    performSwitchToNextAvailableSource(
+        reason = "sustained_dropped_frames",
+        hideControls = true,
+        preserveAutoSelected = currentStreamUrl == autoSelectedSourceUrl,
+        onExhausted = {
+            _uiState.update { it.copy(isSwitchingSourceFromError = false, showDroppedFramePrompt = false) }
+            showShortInfoToast(com.nuvio.tv.R.string.player_error_no_backup_source)
+        },
+    )
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun PlayerRuntimeController.autoSwitchSourceFromError() {
     if (isReleasingPlayer) return

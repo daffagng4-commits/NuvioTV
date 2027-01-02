@@ -402,7 +402,9 @@ fun PlayerScreen(
             dismissStreamInfoOverlay()
             if (hideControlsAfterStreamInfo) {
                 viewModel.hideControls()
-            } else if (uiState.showControls) {
+            } else if (uiState.showDroppedFramePrompt) {
+            viewModel.onEvent(PlayerEvent.OnDismissDroppedFramePrompt)
+        } else if (uiState.showControls) {
                 restoreStreamInfoFocus = true
                 viewModel.onEvent(PlayerEvent.OnShowMoreDialog)
             }
@@ -447,6 +449,8 @@ fun PlayerScreen(
             viewModel.onEvent(PlayerEvent.OnDismissSkipIntro)
         } else if (uiState.postPlayMode is PostPlayMode.StillWatching) {
             viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
+        } else if (uiState.showDroppedFramePrompt) {
+            viewModel.onEvent(PlayerEvent.OnDismissDroppedFramePrompt)
         } else if (uiState.showControls) {
             viewModel.hideControls()
         } else {
@@ -1107,7 +1111,9 @@ fun PlayerScreen(
                                 viewModel.onEvent(PlayerEvent.OnDismissStreamInfo)
                                 if (hideControlsAfterStreamInfo) {
                                     viewModel.hideControls()
-                                } else if (uiState.showControls) {
+                                } else if (uiState.showDroppedFramePrompt) {
+            viewModel.onEvent(PlayerEvent.OnDismissDroppedFramePrompt)
+        } else if (uiState.showControls) {
                                     restoreStreamInfoFocus = true
                                     viewModel.onEvent(PlayerEvent.OnShowMoreDialog)
                                 }
@@ -2303,6 +2309,74 @@ fun PlayerScreen(
             }
         }
 
+        if (uiState.showDroppedFramePrompt &&
+            !uiState.showMidPlaybackStallSwitchPill &&
+            uiState.error == null &&
+            !uiState.showLoadingOverlay
+        ) {
+            LaunchedEffect(uiState.showDroppedFramePrompt) {
+                kotlinx.coroutines.delay(DroppedFrameWatchdogPolicy.AUTO_DISMISS_TIMEOUT_MS)
+                viewModel.onEvent(PlayerEvent.OnDismissDroppedFramePrompt)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(2.6f)
+                    .padding(bottom = 52.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                val droppedFocus = remember { FocusRequester() }
+                LaunchedEffect(Unit) {
+                    runCatching { droppedFocus.requestFocus() }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.tv.material3.Card(
+                        onClick = { viewModel.onEvent(PlayerEvent.OnSwitchFromDroppedFramePrompt) },
+                        modifier = Modifier.focusRequester(droppedFocus),
+                        colors = androidx.tv.material3.CardDefaults.colors(
+                            containerColor = Color(0xCC111827),
+                            focusedContainerColor = Color.White,
+                            contentColor = Color.White,
+                            focusedContentColor = Color.Black,
+                        ),
+                        shape = androidx.tv.material3.CardDefaults.shape(RoundedCornerShape(999.dp)),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.player_dropped_frames_switch_source),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            maxLines = 1,
+                        )
+                    }
+                    if (uiState.internalPlayerEngine != InternalPlayerEngine.MVP_PLAYER) {
+                        androidx.tv.material3.Card(
+                            onClick = {
+                                viewModel.onEvent(PlayerEvent.OnDismissDroppedFramePrompt)
+                                viewModel.onEvent(PlayerEvent.OnSwitchInternalPlayerEngine)
+                            },
+                            colors = androidx.tv.material3.CardDefaults.colors(
+                                containerColor = Color(0xCC1F2937),
+                                focusedContainerColor = Color.White,
+                                contentColor = Color.White,
+                                focusedContentColor = Color.Black,
+                            ),
+                            shape = androidx.tv.material3.CardDefaults.shape(RoundedCornerShape(999.dp)),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.player_dropped_frames_switch_mpv),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (uiState.showSpeedDialog) {
             SpeedSelectionDialog(
                 currentSpeed = uiState.playbackSpeed,
@@ -2960,13 +3034,13 @@ private fun measureSubtitleBlockPx(
 private fun PlayerView.syncLibassOverlay(
     player: ExoPlayer,
     enabled: Boolean,
-    renderMode: LibassRenderMode = LibassRenderMode.VIDEO_EFFECT
+    renderMode: LibassRenderMode = LibassRenderMode.DEFAULT
 ) {
     val containerId = R.id.libass_overlay_container_gl
     val overlayContainer = findViewById<android.widget.FrameLayout>(containerId) ?: return
-    // Overlay is needed when libass is enabled AND the user chose OVERLAY mode.
-    // OVERLAY mode skips setVideoEffects entirely so HDR passthrough is preserved.
-    // VIDEO_EFFECT (default) draws subtitles onto the video frame - no overlay needed.
+    // Overlay is needed when libass is enabled AND the user chose OVERLAY mode (default).
+    // OVERLAY mode skips setVideoEffects entirely so HDR passthrough and low-end GPU smoothness are preserved.
+    // VIDEO_EFFECT draws subtitles onto the video frame via DefaultVideoFrameProcessor.
     val needsOverlay = enabled && renderMode == LibassRenderMode.OVERLAY
     val boundPlayer = getTag(R.id.libass_overlay_bound_player) as? ExoPlayer
     val hasOverlayChild = overlayContainer.hasAssOverlayChild()

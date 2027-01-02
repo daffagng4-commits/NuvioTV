@@ -243,7 +243,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                 )
             }
             resetLoadingOverlayForNewStream()
-            _uiState.update { it.copy(canPlayWithoutAudio = false) }
+            droppedFrameWatchdogTracker.reset(
+                streamUrl = url,
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+            )
+            _uiState.update { it.copy(canPlayWithoutAudio = false, showDroppedFramePrompt = false) }
             if (startPaused) {
                 userPausedManually = true
                 shouldEnforceAutoplayOnFirstReady = false
@@ -1613,6 +1617,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         val isFirstFrame = !hasRenderedFirstFrame  // capture BEFORE flipping
                         hasRenderedFirstFrame = true
                         iptvReconnectAttempts = 0
+                        droppedFrameWatchdogTracker.onPlaybackStartedOrSeeked(SystemClock.elapsedRealtime())
                         if (isFirstFrame) recordPlayedRelease()
                         tunneledFirstFrameAssumed = false
                         mediaSourceFactory.unlockStartupPrefetch()
@@ -2021,6 +2026,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         elapsedMs: Long
                     ) {
                         playbackAnalyticsDiagnostics.onDroppedVideoFrames(eventTime, droppedFrames, elapsedMs)
+                        handleDroppedVideoFramesForSmoothness(droppedFrames)
                     }
 
                     override fun onVideoFrameProcessingOffset(

@@ -1767,6 +1767,7 @@ fun PlayerRuntimeController.onEvent(
                 SeekParameters.NEXT_SYNC
             }
             seekPlaybackTo(target, seekParameters)
+            droppedFrameWatchdogTracker.onPlaybackStartedOrSeeked(android.os.SystemClock.elapsedRealtime())
             notifySubtitleTranslationSeek(target)
             updatePlaybackTimeline(currentPosition = target)
             scheduleProgressSyncAfterSeek()
@@ -1820,6 +1821,7 @@ fun PlayerRuntimeController.onEvent(
             pendingPreviewSeekPosition = null
             val target = if (isPartyControlLocked) ownSeekTarget(event.position) ?: return else event.position
             seekPlaybackTo(target, SeekParameters.CLOSEST_SYNC)
+            droppedFrameWatchdogTracker.onPlaybackStartedOrSeeked(android.os.SystemClock.elapsedRealtime())
             notifySubtitleTranslationSeek(target)
             updatePlaybackTimeline(currentPosition = target)
             scheduleProgressSyncAfterSeek()
@@ -2203,6 +2205,12 @@ fun PlayerRuntimeController.onEvent(
         PlayerEvent.OnSwitchFromStallPill -> {
             switchSourceFromMidPlaybackStall()
         }
+        PlayerEvent.OnSwitchFromDroppedFramePrompt -> {
+            switchSourceFromDroppedFrames()
+        }
+        PlayerEvent.OnDismissDroppedFramePrompt -> {
+            _uiState.update { it.copy(showDroppedFramePrompt = false) }
+        }
         PlayerEvent.OnChooseSourceManuallyFromError -> {
             chooseSourceManuallyFromError()
         }
@@ -2458,6 +2466,11 @@ fun PlayerRuntimeController.onEvent(
             logSwitchTrace(
                 stage = "event-switch-engine",
                 message = "requestedByUser=true"
+            )
+            _uiState.update { it.copy(showDroppedFramePrompt = false) }
+            droppedFrameWatchdogTracker.reset(
+                streamUrl = null,
+                nowElapsedMs = android.os.SystemClock.elapsedRealtime(),
             )
             switchInternalPlayerEngineManually()
         }

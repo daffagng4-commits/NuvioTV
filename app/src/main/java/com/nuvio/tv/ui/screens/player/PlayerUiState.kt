@@ -210,6 +210,7 @@ data class PlayerUiState(
     val canChooseSourceManuallyOnError: Boolean = false,
     val isSwitchingSourceFromError: Boolean = false,
     val showMidPlaybackStallSwitchPill: Boolean = false,
+    val showDroppedFramePrompt: Boolean = false,
     val confirmBackToExitEnabled: Boolean = true,
     val playbackIssueReportStatus: PlaybackIssueReportStatus = PlaybackIssueReportStatus.Idle,
     val playbackIssueReportId: String? = null,
@@ -438,6 +439,8 @@ sealed class PlayerEvent {
     data object OnRetry : PlayerEvent()
     data object OnAutoSwitchSourceFromError : PlayerEvent()
     data object OnSwitchFromStallPill : PlayerEvent()
+    data object OnSwitchFromDroppedFramePrompt : PlayerEvent()
+    data object OnDismissDroppedFramePrompt : PlayerEvent()
     data object OnChooseSourceManuallyFromError : PlayerEvent()
     data object OnToggleSubtitleTranslateToId : PlayerEvent()
     data object OnReportPlaybackIssue : PlayerEvent()

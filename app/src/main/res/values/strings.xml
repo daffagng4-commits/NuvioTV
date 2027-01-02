@@ -3808,4 +3808,6 @@
     <string name="player_iptv_switching_channel">Switching to %1$s…</string>
     <string name="player_iptv_prev_channel">Previous channel</string>
     <string name="player_iptv_next_channel">Next channel</string>
+    <string name="player_dropped_frames_switch_source">Video stuttering — Switch Source Automatically</string>
+    <string name="player_dropped_frames_switch_mpv">Switch to MPV</string>
 </resources>

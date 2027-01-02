@@ -648,6 +648,7 @@ class PlayerRuntimeController(
     internal var autoFailoverSwitchJob: Job? = null
     internal var midPlaybackStallWatchdogJob: Job? = null
     internal val midPlaybackStallTracker = MidPlaybackStallTracker()
+    internal val droppedFrameWatchdogTracker = DroppedFrameWatchdogTracker()
     internal var iptvReconnectAttempts: Int = 0
     internal var iptvReconnectJob: Job? = null
     internal var isAutoFailoverSwitchInProgress: Boolean = false
